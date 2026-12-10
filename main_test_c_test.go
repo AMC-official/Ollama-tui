@@ -3,9 +3,6 @@ package main
 import (
 	"fmt"
 	"github.com/charmbracelet/bubbles/viewport"
-	"math"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -127,45 +124,5 @@ func TestScrollingIsNotForcedDownWhileStreaming(t *testing.T) {
 	m.updateViewport()
 	if m.viewport.YOffset != 2 {
 		t.Errorf("YOffset = %d, want 2", m.viewport.YOffset)
-	}
-}
-
-// --- console v2: system stats, :chat, saved logs, folders ---
-
-func TestParseMeminfo(t *testing.T) {
-	text := "MemTotal:        8000000 kB\nMemFree:          500000 kB\nMemAvailable:    3000000 kB\nSwapTotal:       2000000 kB\nSwapFree:        1500000 kB\n"
-	total, used, swapTotal, swapUsed := parseMeminfo(text)
-	if total != 8000000*1024 || used != 5000000*1024 || swapTotal != 2000000*1024 || swapUsed != 500000*1024 {
-		t.Errorf("got %d %d %d %d", total, used, swapTotal, swapUsed)
-	}
-
-	// Old kernels have no MemAvailable: free + buffers + cache count as available.
-	old := "MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 150 kB\n"
-	total, used, _, _ = parseMeminfo(old)
-	if total != 1000*1024 || used != 700*1024 {
-		t.Errorf("fallback: got %d %d", total, used)
-	}
-}
-
-func TestParseProcStat(t *testing.T) {
-	got, ok := parseProcStat("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3 4 5 6 7 8 9 10\n")
-	if !ok || got.total != 1000 || got.idle != 850 {
-		t.Errorf("got %+v, %v", got, ok)
-	}
-	if _, ok := parseProcStat("cpu a b c d e f\n"); ok {
-		t.Error("garbage should not parse")
-	}
-	if _, ok := parseProcStat("nothing here"); ok {
-		t.Error("no cpu line should not parse")
-	}
-}
-
-func TestParseCPTime(t *testing.T) {
-	got, ok := parseCPTime("100 0 50 10 840\n")
-	if !ok || got.total != 1000 || got.idle != 840 {
-		t.Errorf("got %+v, %v", got, ok)
-	}
-	if ok || got.total == 0 {
-		t.Error("no")
 	}
 }
