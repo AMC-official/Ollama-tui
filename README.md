@@ -72,7 +72,8 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Cloud models:** Hundreds of models through OpenRouter (including free `:free` ones) and OpenAI's chat models, with live streaming, vision, tools and reasoning text.
 * **API key screen:** Press `Ctrl+K` to add your keys (masked while you type). The `OPENROUTER_API_KEY` and `OPENAI_API_KEY` environment variables work too.
 * **Model filter:** Press `/` on the model screen to filter long lists (try `:free` on OpenRouter).
-* **Built-in Model Manager (local):** Pull new models from the Ollama library (`Ctrl+P`) with a size check, confirmation and a live progress bar showing speed and ETA. Delete models with confirmation (`Del`) or instantly (`Shift+D`).
+* **Built-in Model Manager (local):** Pull new models from the Ollama library (`Ctrl+P`) with a size check, a free-space check, confirmation and a live progress bar showing speed and ETA. The free space must cover the model plus a 10% buffer, otherwise the download is blocked until space is freed (`r` re-checks). Delete models with confirmation (`Del`) or instantly (`Shift+D`).
+* **Ollama Library Explorer (local, `Ctrl+E` at model selection):** Browse the remote library, search by name (`/`), open a model and pick a tag. Each tag shows its name, parameters, quantization and size on separate lines; a value starting with `/` was read from the tag name (it may be wrong, or the name may have no such part). The marked model's whole description shows under the list (`d` opens it as a scrollable full screen). Before downloading it checks the exact size in the registry and the free disk space where Ollama stores models (`$OLLAMA_MODELS`, else `~/.ollama/models`); the free space must cover the model plus a 10% buffer, otherwise the download is blocked with "Not enough disk space. Required: …, Available: … Please free up space." until space is freed (`r` re-checks). With enough space it asks for confirmation, then downloads through the normal pull screen.
 * **Capability Detection:** Automatically detects if your model supports Vision, Thinking, or Tools, and shows it in the header.
 * **Remote Ollama Support:** Connect to remote servers from the command line with the `--host` argument or from the model screen with `Ctrl+H`.
 * **Auto-Server Management:** Automatically starts `ollama serve` in the background when needed, and offers to stop it when you exit (only if Ollama-TUI started it).
@@ -110,6 +111,7 @@ File tools never show hidden files or folders (like `.env` or `.ssh`), refuse pa
 * **Vision Support:** Attach images (`.png`, `.jpg`, `.jpeg`, `.webp`) alongside text files.
 * **Attachment Manager:** List, replace, delete, or edit attachments (`Ctrl+L`).
 * **Image viewer:** Press `Shift+V` in the Attachment Manager or in List Mode (or use `:view` in the console) to look at a picture. Terminals that can draw images (**kitty, Ghostty, WezTerm, iTerm2**) show it right in the terminal until you press Enter. Everywhere else it opens in your system's default image viewer (`xdg-open`, `open`, `termux-open`, ...). See [Image viewer](#️-image-viewer).
+* **Size limits:** Attached text is capped at 20,000 characters, images at 10 MB, and calculator expressions at 500 characters / 64 nesting levels, so a large file cannot fill up memory. These limits are on by default. Use `:limits off` in the console to turn them off for this run, and `:limits on` to turn them back on.
 
 ### 🎛️ Customization
 
@@ -256,7 +258,8 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Ctrl + R | Reload the model list (starts local Ollama first if it is not running) |
 | / | Filter the list (Enter keeps the filter, Esc clears it) |
 | Ctrl + H | Change the Ollama host URL (local Ollama only) |
-| Ctrl + P | Pull a model from the Ollama library (local Ollama only) |
+| Ctrl + P | Pull a model from the Ollama library (local Ollama only; checks size and free disk space first) |
+| Ctrl + E | Browse the Ollama library (j/k, PgUp/PgDn, g/G to scroll, `d` for the marked model's full description), pick a tag, check disk space, then download (local Ollama only) |
 | Del (or d) | Delete the selected model, with confirmation (local Ollama only) |
 | Shift + D | Delete the selected model immediately (local Ollama only) |
 
@@ -298,6 +301,7 @@ Type a command and press Enter (the leading `:` is optional, `Up`/`Down` recall 
 | `:export [name]` | Save the chat as a Markdown file in `~/.local/share/ollama-tui/exports/` |
 | `:set [key value]` | Show or change `temp`, `top_p`, `top_k` or `ctx` (`default` clears one). Saved like the Settings screen, with the same limits |
 | `:system [text]` | Show, set or clear (`:system clear`) the system prompt |
+| `:limits [on\|off]` | Size caps for attachments, files read by tools and calculator expressions. On by default; `:limits off` turns them off for this run, `:limits on` turns them back on, `:limits` alone shows the state |
 | `:models [text]` | List the models, optionally only those containing `text` |
 | `:show [model]` | Details about a model: family, size, quantization, context length, capabilities |
 | `:ps` | Models currently loaded in memory (Ollama) |
