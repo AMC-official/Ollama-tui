@@ -184,6 +184,8 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 				if a.IsImage || !textExts[strings.ToLower(filepath.Ext(a.Path))] {
 					m.statusMsg = "Editing is only available for plain-text attachments."
 					m.statusIsError = true
+					cmds = append(cmds, clearStatusCmd(5*time.Second))
+				} else {
 					cmds = append(cmds, editInNano(a.Path, m.attachCursor))
 				}
 			}
