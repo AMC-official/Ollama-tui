@@ -83,28 +83,61 @@ func (m model) pullScreen() string {
 			}
 			return gray.Render(name)
 		}
-		rows = append(rows,
-			lipgloss.JoinHorizontal(lipgloss.Top, label(0, "Model name"), m.pullInputs[0].View()),
-			lipgloss.JoinHorizontal(lipgloss.Top, label(1, "Parameters / tag"), m.pullInputs[1].View()),
-			"")
+		if m.pageInnerWidth() < 36 {
+			rows = append(rows,
+				label(0, "Model name"), m.pullInputs[0].View(),
+				label(1, "Parameters / tag"), m.pullInputs[1].View(),
+				"")
+		} else {
+			rows = append(rows,
+				lipgloss.JoinHorizontal(lipgloss.Top, label(0, "Model name"), m.pullInputs[0].View()),
+				lipgloss.JoinHorizontal(lipgloss.Top, label(1, "Parameters / tag"), m.pullInputs[1].View()),
+				"")
+		}
 		if m.pullErr != "" {
 			rows = append(rows, lipgloss.NewStyle().Foreground(colorRed).Render("✗ "+m.pullErr), "")
 		}
-		rows = append(rows, gray.Render("Example: gemma3 + 4b gives gemma3:4b. Leave the second field empty for the default (latest).\nTab: switch field • Enter: check the library • Esc: back"))
+		rows = append(rows, gray.Render("Example: gemma3 + 4b gives gemma3:4b. Leave the second field empty for the default (latest)."), "", keyHelp([][2]string{
+			{"Tab", "switch field"}, {"Enter", "check the library"}, {"Esc", "back"},
+		}, m.pageInnerWidth()))
 	case pullChecking:
-		rows = append(rows, "Checking "+m.pullModel+" in the Ollama library...", "", gray.Render("Esc: cancel"))
+		rows = append(rows, "Checking "+m.pullModel+" in the Ollama library...", "", keyHelp([][2]string{{"Esc", "cancel"}}, m.pageInnerWidth()))
+	case pullCheckingSpace:
+		rows = append(rows, "Checking the free disk space...", "", keyHelp([][2]string{{"Esc", "cancel"}}, m.pageInnerWidth()))
 	case pullConfirm:
-		size := ""
+		_, need := enoughSpace(m.pullSize, m.pullFree)
+		var b strings.Builder
+		b.WriteString("✓ " + m.pullModel + " found")
 		if m.pullSize > 0 {
-			size = " (" + humanBytes(m.pullSize) + ")"
+			b.WriteString(" (" + humanBytes(m.pullSize) + ")")
 		}
-		rows = append(rows, lipgloss.NewStyle().Foreground(colorGreen).Render("✓ "+m.pullModel+" found"+size), "", "Download it? (y/n)")
+		b.WriteString("\n")
+		if m.pullFreeErr != "" {
+			b.WriteString(fmt.Sprintf("Free space could not be checked (%s). The download may fail if the disk is full.\n", m.pullFreeErr))
+		} else if m.pullSize > 0 {
+			b.WriteString(fmt.Sprintf("Free space here: %s (needs %s, includes a 10%% buffer)\n", humanBytes(m.pullFree), humanBytes(need)))
+		}
+		if !m.isLocalHost() {
+			b.WriteString(fmt.Sprintf("Note: %s is not this machine, so this free-space check is for this machine only.\n", m.host))
+		}
+		b.WriteString("Download it?")
+		rows = append(rows, lipgloss.NewStyle().Foreground(colorGreen).Render(b.String()), "", keyHelp([][2]string{{"y", "download"}, {"n/Esc", "back"}}, m.pageInnerWidth()))
+	case pullBlocked:
+		_, need := enoughSpace(m.pullSize, m.pullFree)
+		msg := fmt.Sprintf("Not enough disk space. Required: %s, Available: %s. Please free up space.", humanBytes(need), humanBytes(m.pullFree))
+		var b strings.Builder
+		b.WriteString(lipgloss.NewStyle().Foreground(colorRed).Bold(true).Render(msg))
+		b.WriteString(fmt.Sprintf("\nModel: %s (%s)", m.pullModel, humanBytes(m.pullSize)))
+		if !m.isLocalHost() {
+			b.WriteString(fmt.Sprintf("\nNote: %s is not this machine, so this free-space check is for this machine only.", m.host))
+		}
+		rows = append(rows, b.String(), "", keyHelp([][2]string{{"r", "check again"}, {"Esc", "back"}}, m.pageInnerWidth()))
 	case pullDownloading:
 		frac := 0.0
 		if m.pullTotal > 0 {
 			frac = float64(m.pullDone) / float64(m.pullTotal)
 		}
-		barW := m.width - 24
+		barW := m.pageInnerWidth() - 8
 		if barW > 50 {
 			barW = 50
 		}
@@ -127,14 +160,18 @@ func (m model) pullScreen() string {
 			line,
 			gray.Render(friendlyPullStatus(m.pullStatus)),
 			"",
-			gray.Render("Esc: cancel (what is already downloaded is kept)"))
+			keyHelp([][2]string{{"Esc", "cancel (keeps what is downloaded)"}}, m.pageInnerWidth()))
 	}
 
 	if sl := m.statusLine(); sl != "" {
 		rows = append(rows, "", sl)
 	}
-	return m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	return m.clampToWindow(m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...)))
 }
+
+// registryBaseURL is where checkRegistry reads manifests. A variable so
+// tests can point it at a local test server.
+var registryBaseURL = "https://registry.ollama.ai"
 
 // checkRegistry asks the public Ollama library whether name:tag exists and how
 // big the download is, without downloading anything.
@@ -148,7 +185,7 @@ func checkRegistry(ref string) tea.Cmd {
 		if !strings.Contains(repo, "/") {
 			repo = "library/" + repo
 		}
-		req, err := http.NewRequest("GET", "https://registry.ollama.ai/v2/"+repo+"/manifests/"+tag, nil)
+		req, err := http.NewRequest("GET", registryBaseURL+"/v2/"+repo+"/manifests/"+tag, nil)
 		if err != nil {
 			return pullCheckedMsg{ref: ref, err: err}
 		}
