@@ -265,6 +265,7 @@ func (m model) explorerPageSize() int {
 
 // keyHelp lays shortcuts out in aligned columns instead of one long
 // line. Each pair is {key, what it does}; the key is cyan, the text grey.
+// It uses as many columns as fit in width (3, then 2, then 1 per row).
 // It lives here but every screen uses it, not only the explorer.
 func keyHelp(pairs [][2]string, width int) string {
 	if len(pairs) == 0 {
