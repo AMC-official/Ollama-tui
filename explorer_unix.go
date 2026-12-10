@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !freebsd && !openbsd && !netbsd
 
 package main
 
@@ -16,8 +16,9 @@ func freeDiskSpace(dir string) (int64, error) {
 	if err := unix.Statfs(dir, &st); err != nil {
 		return 0, fmt.Errorf("could not read free disk space for %s: %v", dir, err)
 	}
-	if st.Bsize == 0 {
+	bs := int64(st.Bsize)
+	if bs == 0 {
 		return 0, fmt.Errorf("could not read free disk space for %s: block size is 0", dir)
 	}
-	return int64(st.Bavail) * int64(st.Bsize), nil
+	return int64(st.Bavail) * bs, nil
 }
