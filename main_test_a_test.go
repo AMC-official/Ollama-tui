@@ -334,7 +334,8 @@ func TestSafePathAndFileTools(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		write(filepath.Join(root, "a.txt"), "hi")
+	}
+	write(filepath.Join(root, "a.txt"), "hi")
 	write(filepath.Join(root, ".secret"), "x")
 	write(filepath.Join(root, "bin.dat"), "\x00\x01\x02")
 	write(filepath.Join(outside, "o.txt"), "outside")
