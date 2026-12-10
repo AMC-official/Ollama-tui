@@ -1,0 +1,539 @@
+package main
+
+import (
+	"charm.land/glamour/v2"
+	"fmt"
+	tea "github.com/charmbracelet/bubbletea"
+	"time"
+)
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.viewport.Width = msg.Width - 4
+		m.viewport.Height = msg.Height - (m.headerLines() + m.chatHelpLines() + 6)
+		if m.viewport.Height < 1 {
+			m.viewport.Height = 1
+		}
+		m.textarea.SetWidth(msg.Width - 8)
+		// The three text boxes sit inside the page frame. Size the box
+		// so its border lines up with the frame: the box style adds 2
+		// border columns and 4 padding columns, and the textarea adds
+		// 2 more for its prompt bar ("┃ "). The style width must stay
+		// at least 6 over the textarea width, or Lipgloss re-wraps
+		// the textarea's own lines and a wrapped line loses its prompt
+		// bar (renderBoxTextBox). gotoTopText clears the stale scroll
+		// offset a resize can leave behind in a text box (see below).
+		boxW := m.pageInnerWidth() - 10
+		if boxW < 10 {
+			boxW = 10
+		}
+		m.promptInput.SetWidth(boxW)
+		m.promptInput.MaxWidth = boxW + 2
+		gotoTopText(&m.promptInput)
+		m.fileInput.SetWidth(boxW)
+		m.fileInput.MaxWidth = boxW + 2
+		gotoTopText(&m.fileInput)
+		m.hostInput.SetWidth(boxW)
+		m.hostInput.MaxWidth = boxW + 2
+		gotoTopText(&m.hostInput)
+		w := msg.Width - 38
+		if w < 10 {
+			w = 10
+		}
+		for i := range m.settingInputs {
+			m.settingInputs[i].SetWidth(w)
+		}
+		pw := msg.Width - 30
+		if pw < 10 {
+			pw = 10
+		}
+		for i := range m.pullInputs {
+			m.pullInputs[i].SetWidth(pw)
+		}
+		kw := msg.Width - 30
+		if kw < 10 {
+			kw = 10
+		}
+		for i := range m.keyInputs {
+			m.keyInputs[i].Width = kw
+		}
+		m.filterInput.Width = kw
+		m.expInput.Width = kw
+		// The description screen sits inside the page frame too.
+		m.expDescVP.Width = m.pageInnerWidth()
+		m.expDescVP.Height = m.pageInnerHeight() - 11
+		if m.expDescVP.Height < 1 {
+			m.expDescVP.Height = 1
+		}
+		// The console sits inside the page frame: size its output area to the
+		// space left inside the frame, not to the whole window. Frame lines:
+		// margin, border, title, blank, rule, output, rule, input, blank, help,
+		// border, margin. The console still scrolls inside its own area.
+		m.consoleVP.Width = m.pageInnerWidth()
+		innerH := m.pageInnerHeight() - 9 // title, two blanks, two rules, input, help lines
+		if innerH < 1 {
+			innerH = 1
+		}
+		m.consoleVP.Height = innerH
+		cwid := m.pageInnerWidth()
+		m.consoleIn.Width = cwid
+		if m.consoleIn.Width < 10 {
+			m.consoleIn.Width = 10
+		}
+		m.refreshConsole()
+
+		// Recreate Glamour renderer with new width
+		r, _ := glamour.NewTermRenderer(
+			glamour.WithStylePath("dark"),
+			glamour.WithWordWrap(msg.Width-10),
+		)
+		m.renderer = r
+
+		m.updateViewport()
+
+	case clearStatusMsg:
+		m.statusMsg = ""
+		m.statusIsError = false
+
+	case ollamaMissingMsg:
+		m.state = stateError
+		m.errText = "you need to install Ollama CLI tools\n\nGet it at: https://ollama.com/"
+		m.keepServer = false
+
+	case noModelsMsg:
+		m.listError = ""
+		// An empty library is fine now: the model screen lets you pull one.
+		m.models = nil
+		m.cursor = 0
+		m.state = stateSelectModel
+		m.statusMsg = "No models installed yet - press Ctrl+P to pull one."
+		m.statusIsError = false
+
+	case ollamaStartedMsg:
+		if m.isCloud() {
+			return m, nil // the user moved on to a cloud backend meanwhile
+		}
+		if msg.cmd != nil && m.ollamaCmd == nil {
+			m.ollamaCmd = msg.cmd // so quitting can offer to stop it
+		}
+		if msg.missing {
+			m.listError = "Ollama is not installed (or not in your PATH)."
+			m.state = stateSelectModel
+			return m, nil
+		}
+		cmds = append(cmds, fetchModels(m.host))
+	case cloudModelsMsg:
+		if msg.provider != m.backend {
+			return m, nil // a late answer from a backend we already left
+		}
+		m.models = make([]string, 0, len(msg.models))
+		m.cloudInfo = make(map[string]cloudModel, len(msg.models))
+		m.listError = ""
+		for _, cm := range msg.models {
+			m.models = append(m.models, cm.ID)
+			m.cloudInfo[cm.ID] = cm
+		}
+		if m.cursor >= len(m.models) {
+			m.cursor = 0
+		}
+		m.state = stateSelectModel
+		m.statusMsg = fmt.Sprintf("%s: %d models. Press / to filter.", backendLabel(m.backend), len(m.models))
+		m.statusIsError = false
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+
+	case modelCapabilitiesMsg:
+		m.applyCaps(msg)
+
+	case fileAttachedMsg:
+		if m.swapIndex == -1 {
+			m.attachments = append(m.attachments, msg.attachment)
+		} else {
+			m.attachments[m.swapIndex] = msg.attachment
+			m.swapIndex = -1
+		}
+		m.state = stateAttachmentList
+		m.statusMsg = fmt.Sprintf("Attached: %s", msg.attachment.Name)
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+
+	case fileEditedMsg:
+		if msg.index >= 0 && msg.index < len(m.attachments) {
+			m.attachments[msg.index].Text = msg.text
+			m.statusMsg = "File edited and reloaded."
+			m.statusIsError = false
+		}
+		m.state = stateAttachmentList
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+
+	case fileErrorMsg:
+		m.state = stateChat
+		m.focusMode = "textarea"
+		m.swapIndex = -1
+		m.textarea.Focus()
+		m.statusMsg = "File error: " + msg.err
+		m.statusIsError = true
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+
+	case modelsFetchedMsg:
+		if m.isCloud() {
+			return m, nil // a late answer from the local server after switching away
+		}
+		m.models = msg.models
+		m.listError = ""
+		if m.selectAfterFetch != "" {
+			for idx, name := range m.models {
+				if name == m.selectAfterFetch {
+					m.cursor = idx
+				}
+			}
+			m.selectAfterFetch = ""
+		}
+		if m.cursor >= len(m.models) {
+			m.cursor = 0
+		}
+		m.state = stateSelectModel
+
+	case historyFilesMsg:
+		m.historyFiles = msg.files
+		m.historyCursor = 0
+		m.state = stateHistory
+
+	case streamChunkMsg:
+		// FIXED: ignore chunks from a stream that was stopped or replaced, so they
+		// can't leak into a different message/chat.
+		if m.streamChan == nil || msg.ch != m.streamChan {
+			return m, nil
+		}
+		if msg.Response != "" || msg.Thinking != "" || len(msg.ToolCalls) > 0 {
+			m.gotOutput = true
+		}
+		if msg.Usage != nil {
+			m.addUsage(*msg.Usage)
+		}
+		if len(msg.ToolCalls) > 0 {
+			m.pendingCalls = append(m.pendingCalls, msg.ToolCalls...)
+		}
+		if last := len(m.messages) - 1; last >= 0 && m.messages[last].Role == "AI" {
+			if msg.Thinking != "" {
+				m.liveThinkingBuilder.WriteString(msg.Thinking)
+				m.messages[last].Thinking = m.liveThinkingBuilder.String()
+			}
+			if msg.Response != "" {
+				m.liveBuilder.WriteString(msg.Response)
+				m.messages[last].Content = m.liveBuilder.String()
+			}
+			if msg.Error != "" {
+				errText := "⚠️ Error: " + msg.Error
+				if m.messages[last].Content == "" && m.messages[last].Thinking == "" {
+					// Nothing was generated: turn the empty AI bubble into a note.
+					m.messages[last].Role = "System"
+					m.messages[last].Content = errText
+				} else {
+					m.messages = append(m.messages, ChatMessage{Role: "System", Content: errText})
+				}
+				m.statusMsg = msg.Error
+				m.statusIsError = true
+				cmds = append(cmds, clearStatusCmd(5*time.Second))
+			}
+		}
+		// Redrawing (markdown!) on every single chunk gets slower and slower as the
+		// reply grows, so the text is drawn by the next render tick instead.
+		m.dirty = true
+		cmds = append(cmds, waitForStream(m.streamChan))
+
+	case pullCheckedMsg:
+		// The explorer reuses this check for the exact size, then checks
+		// the disk space before it asks for confirmation.
+		if m.state == stateExplorer {
+			if m.expPhase != expCheckingSize || msg.ref != m.expSelRef {
+				return m, nil
+			}
+			switch {
+			case msg.err != nil:
+				m.expErr = msg.err.Error()
+				m.expPhase = expTags
+			case msg.notFound:
+				m.expErr = fmt.Sprintf("%s was not found in the Ollama library.", msg.ref)
+				m.expPhase = expTags
+			default:
+				m.expSize = msg.size
+				m.expPhase = expCheckingSpace
+				cmds = append(cmds, checkDiskSpaceCmd())
+			}
+			return m, tea.Batch(cmds...)
+		}
+		// Ignore answers to a check the user has already left.
+		if m.state != stateModelPull || m.pullStep != pullChecking || msg.ref != m.pullModel {
+			return m, nil
+		}
+	switch {
+		case msg.err != nil:
+			m.pullStep = pullInput
+			m.pullErr = msg.err.Error()
+			m.focusPull()
+		case msg.notFound:
+			m.pullStep = pullInput
+			m.pullErr = fmt.Sprintf("%s was not found in the Ollama library.", msg.ref)
+			m.focusPull()
+		default:
+			m.pullSize = msg.size
+			m.pullFree = 0
+			m.pullFreeErr = ""
+			m.pullStep = pullCheckingSpace
+			cmds = append(cmds, checkDiskSpaceCmd())
+		}
+		return m, tea.Batch(cmds...)
+
+	case pullProgressMsg:
+		if m.pullChan == nil || msg.ch != m.pullChan {
+			return m, nil
+		}
+		ev := msg.ev
+		if ev.Err != "" {
+			if m.pullCancel != nil {
+				m.pullCancel()
+			}
+			m.pullChan = nil
+			m.pullStep = pullInput
+			m.pullErr = ev.Err
+			m.focusPull()
+			return m, nil
+		}
+		if ev.Status != "" {
+			m.pullStatus = ev.Status
+		}
+		if ev.Status == "success" {
+			m.pullSuccess = true
+		}
+		if ev.Total > 0 {
+			m.pullTotal = ev.Total
+			if ev.Completed > m.pullDone {
+				m.pullDone = ev.Completed
+			}
+		}
+		cmds = append(cmds, waitForPull(m.pullChan))
+
+	case explorerListMsg:
+		if m.state != stateExplorer || m.expPhase != expLoadingList {
+			return m, nil // the user left the explorer while this loaded
+		}
+		if msg.err != nil {
+			m.expErr = msg.err.Error()
+			m.expModels = nil
+			m.expCursor = 0
+			m.expPhase = expBrowse
+		} else {
+			m.expModels = msg.models
+			m.expCursor = 0
+			m.expErr = ""
+			m.expPhase = expBrowse
+		}
+
+	case explorerDetailMsg:
+		if m.state != stateExplorer || m.expPhase != expLoadingDetail || msg.name != m.expDetailName {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.expErr = msg.err.Error()
+			m.expPhase = expBrowse
+		} else {
+			d := msg.detail
+			m.expDetail = &d
+			m.expTagCursor = 0
+			m.expErr = ""
+			m.expPhase = expTags
+		}
+
+	case explorerSpaceMsg:
+		// The manual pull asks the same question, so the answer can
+		// land on either screen. Late answers are ignored by phase.
+		if m.state == stateModelPull && m.pullStep == pullCheckingSpace {
+			switch {
+			case msg.err != nil:
+				m.pullFree = 0
+				m.pullFreeErr = msg.err.Error()
+				m.pullStep = pullConfirm // the user decides; the screen warns
+			default:
+				m.pullFree = msg.free
+				m.pullFreeErr = ""
+				if ok, _ := enoughSpace(m.pullSize, msg.free); ok {
+					m.pullStep = pullConfirm
+				} else {
+					m.pullStep = pullBlocked
+				}
+			}
+			break
+		}
+		if m.state != stateExplorer || m.expPhase != expCheckingSpace {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.expFree = 0
+			m.expFreeErr = msg.err.Error()
+			m.expPhase = expConfirm // the user decides; the modal warns
+		} else {
+			m.expFree = msg.free
+			m.expFreeErr = ""
+			if ok, _ := enoughSpace(m.expSize, msg.free); ok {
+				m.expPhase = expConfirm
+			} else {
+				m.expPhase = expBlocked
+			}
+		}
+
+	case pullDoneMsg:
+		if m.pullChan == nil || msg.ch != m.pullChan {
+			return m, nil
+		}
+		m.pullChan = nil
+		if m.pullCancel != nil {
+			m.pullCancel()
+		}
+		if m.pullSuccess {
+			m.selectAfterFetch = m.pullModel
+			m.state = stateSelectModel
+			m.expPhase = expBrowse
+			m.statusMsg = "Downloaded " + m.pullModel
+			m.statusIsError = false
+			cmds = append(cmds, fetchModels(m.host), clearStatusCmd(5*time.Second))
+		} else {
+			m.pullStep = pullInput
+			m.pullErr = "The download stopped before it finished. Try again, it resumes where it left off."
+			m.focusPull()
+		}
+
+	case deleteDoneMsg:
+		if msg.err != nil {
+			m.statusMsg = "Delete failed: " + msg.err.Error()
+			m.statusIsError = true
+		} else {
+			m.statusMsg = "Deleted " + msg.name
+			m.statusIsError = false
+			cmds = append(cmds, fetchModels(m.host))
+		}
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+	case renderTickMsg:
+		// Draw the streamed text at most ten times a second.
+		if m.streamChan == nil || msg.ch != m.streamChan {
+			return m, nil // the final redraw happens when the stream ends
+		}
+		if m.dirty {
+			m.dirty = false
+			m.updateViewport()
+		}
+		cmds = append(cmds, renderTickCmd(m.streamChan))
+
+	case consoleOutMsg:
+		m.consolePrint(msg.lines...)
+
+	case consoleKilledMsg:
+		m.ollamaCmd = nil
+		m.consolePrint(msg.lines...)
+	case consoleChatChunkMsg:
+		if m.ccChan == nil || msg.ch != m.ccChan {
+			return m, nil
+		}
+		if msg.Error != "" {
+			m.consolePrint("✗ " + msg.Error)
+			m.endConsoleChat()
+			return m, nil
+		}
+		if m.ccFirst.IsZero() && (msg.Response != "" || msg.Thinking != "") {
+			m.ccFirst = time.Now()
+		}
+		m.ccText += msg.Response
+		if msg.Response != "" {
+			m.ccTokens = append(m.ccTokens, msg.Response)
+		}
+		m.ccThinking += msg.Thinking
+		if msg.Usage != nil {
+			m.ccUsage = msg.Usage
+		}
+		m.refreshConsole()
+		cmds = append(cmds, waitForConsoleChat(m.ccChan))
+
+	case consoleChatDoneMsg:
+		if m.ccChan != nil && msg.ch == m.ccChan {
+			m.finishConsoleChat()
+		}
+
+	case imageReadyMsg, imageFallbackMsg, imageDoneMsg:
+		cmds = append(cmds, m.onImageMsg(msg))
+
+	case consoleStartedMsg:
+		if msg.cmd != nil && m.ollamaCmd == nil {
+			m.ollamaCmd = msg.cmd
+		}
+		m.consolePrint(msg.lines...)
+		// Only refresh the model list when the model screen is what is showing.
+		if msg.ready && !m.isCloud() && (m.state == stateSelectModel || m.state == stateLoading) {
+			cmds = append(cmds, fetchModels(m.host))
+		}
+
+	case statsTickMsg:
+		if m.showStats && msg.gen == m.statsGen {
+			cmds = append(cmds, collectStatsCmd(m.cpuPrev, m.statsGen))
+		}
+
+	case statsMsg:
+		if !m.showStats || msg.gen != m.statsGen {
+			return m, nil
+		}
+		m.stats = msg.stats
+		m.cpuPrev = msg.cpu
+		m.haveStats = true
+		cmds = append(cmds, statsTickCmd(m.statsGen))
+	case tickMsg:
+		// Keep ticking only for the stream that is still running. Returning from
+		// Update is enough to make Bubble Tea redraw the status bar.
+		if m.isThinking && m.streamChan != nil && msg.ch == m.streamChan {
+			cmds = append(cmds, tickCmd(m.streamChan))
+		}
+
+	case streamDoneMsg:
+		if m.streamChan != nil && msg.ch == m.streamChan {
+			m.isThinking = false
+			m.streamChan = nil
+			if m.cancelStream != nil {
+				m.cancelStream()
+			}
+			m.dirty = false
+			if len(m.pendingCalls) > 0 {
+				// The model asked for tools: run them and let it carry on.
+				toolCmd := m.runPendingTools()
+				cmds = append(cmds, toolCmd)
+			} else if last := len(m.messages) - 1; last >= 0 && m.messages[last].Role == "AI" {
+				// Print how long the reply took under it.
+				m.messages[last].Elapsed = formatDuration(time.Since(m.genStart))
+			}
+			m.updateViewport()
+			if m.autoScroll {
+				m.viewport.GotoBottom()
+			}
+		}
+
+	case errMsg:
+		// Instead of crashing, show the error and return to the previous state
+		m.statusMsg = msg.err.Error()
+		m.statusIsError = true
+		m.models = nil // the old list may belong to a server we can no longer reach
+		m.cloudInfo = nil
+		m.listError = msg.err.Error()
+		m.state = stateSelectModel // Go back to model selection so they can fix the host
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+		return m, tea.Batch(cmds...)
+
+	case tea.KeyMsg:
+		next, keyCmd, handled := m.updateKeyA(msg, cmds)
+		if handled {
+			return next, keyCmd
+		}
+		return m.updateKeyB(msg, cmds)
+	}
+
+	return m, tea.Batch(cmds...)
+}
