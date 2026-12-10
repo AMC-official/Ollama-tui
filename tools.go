@@ -75,10 +75,10 @@ func (m *model) runPendingTools() tea.Cmd {
 	}
 	for _, c := range calls {
 		m.messages = append(m.messages, ChatMessage{
-			Role:     "Tool",
-			ToolName: c.Function.Name,
+			Role:       "Tool",
+			ToolName:   c.Function.Name,
 			ToolCallID: c.ID,
-			Content:  runTool(c.Function.Name, c.Function.Arguments),
+			Content:    runTool(c.Function.Name, c.Function.Arguments),
 		})
 	}
 
@@ -310,7 +310,8 @@ func toolReadFile(args map[string]interface{}) (string, error) {
 	}
 	defer f.Close()
 
-	data, err := io.ReadAll(io.LimitReader(f, int64(maxAttachChars*4)))
+	capped := limitsOn() // decided once, used for the read and the cut
+	data, err := io.ReadAll(limitedReader(f, maxAttachBytes, capped))
 	if err != nil {
 		return "", err
 	}
@@ -321,23 +322,42 @@ func toolReadFile(args map[string]interface{}) (string, error) {
 	if bytes.IndexByte(head, 0) >= 0 {
 		return "", fmt.Errorf("that looks like a binary file, not text")
 	}
-	text := string(data)
-	if len(text) > maxAttachChars {
-		text = strings.ToValidUTF8(text[:maxAttachChars], "") + "\n...[TRUNCATED]..."
-	}
-	return text, nil
+	return cutText(string(data), capped), nil
 }
 
 // --- A small, safe calculator (no eval, no dependencies) ---
 
+const (
+	maxExprLen   = 500 // most characters in one calculator expression
+	maxExprDepth = 64  // most levels of nesting (parentheses, functions, signs, powers)
+)
+
 type exprParser struct {
-	s   string
-	pos int
+	s      string
+	pos    int
+	depth  int
+	capped bool // caps decided once, at the start of the expression
 }
+
+// enter marks one more level of nesting. It fails past maxExprDepth, so a
+// deeply nested expression cannot overflow the stack.
+func (p *exprParser) enter() error {
+	if p.capped && p.depth >= maxExprDepth {
+		return fmt.Errorf("expression is nested too deep (max %d levels)", maxExprDepth)
+	}
+	p.depth++
+	return nil
+}
+
+func (p *exprParser) leave() { p.depth-- }
 
 // evalExpr evaluates + - * / % ^, parentheses, unary minus, pi, e and a few functions.
 func evalExpr(s string) (float64, error) {
-	p := &exprParser{s: s}
+	capped := limitsOn() // one decision for the whole expression
+	if capped && len(s) > maxExprLen {
+		return 0, fmt.Errorf("expression is too long (max %d characters)", maxExprLen)
+	}
+	p := &exprParser{s: s, capped: capped}
 	v, err := p.expr()
 	if err != nil {
 		return 0, err
@@ -419,13 +439,18 @@ func (p *exprParser) term() (float64, error) {
 
 func (p *exprParser) unary() (float64, error) {
 	switch p.peek() {
-	case '-':
+	case '-', '+':
+		op := p.peek()
 		p.pos++
+		if err := p.enter(); err != nil {
+			return 0, err
+		}
 		v, err := p.unary()
-		return -v, err
-	case '+':
-		p.pos++
-		return p.unary()
+		p.leave()
+		if op == '-' {
+			return -v, err
+		}
+		return v, err
 	}
 	return p.power()
 }
@@ -438,7 +463,11 @@ func (p *exprParser) power() (float64, error) {
 	}
 	if p.peek() == '^' {
 		p.pos++
+		if err := p.enter(); err != nil {
+			return 0, err
+		}
 		exp, err := p.unary()
+		p.leave()
 		if err != nil {
 			return 0, err
 		}
@@ -458,7 +487,11 @@ func (p *exprParser) primary() (float64, error) {
 
 	case c == '(':
 		p.pos++
+		if err := p.enter(); err != nil {
+			return 0, err
+		}
 		v, err := p.expr()
+		p.leave()
 		if err != nil {
 			return 0, err
 		}
@@ -495,7 +528,11 @@ func (p *exprParser) primary() (float64, error) {
 			return 0, fmt.Errorf("unknown name %q", name)
 		}
 		p.pos++
+		if err := p.enter(); err != nil {
+			return 0, err
+		}
 		arg, err := p.expr()
+		p.leave()
 		if err != nil {
 			return 0, err
 		}
