@@ -18,7 +18,29 @@ import (
 // the commands added later live here, one small function each. runConsole in
 // console.go only has to call them.
 
-// consoleColors turns the yellow/green token colours on or off.
+// consoleLimits turns the size caps for attachments and calculator
+// expressions on or off for this run. They are on by default. With no
+// argument it only shows the state.
+func (m *model) consoleLimits(arg string) {
+	caps := fmt.Sprintf("attachment text %d characters, images %d MB, calculator expressions %d characters / %d levels",
+		maxAttachChars, maxImageBytes/1024/1024, maxExprLen, maxExprDepth)
+	switch strings.ToLower(strings.TrimSpace(arg)) {
+	case "off":
+		limitsDisabled.Store(true)
+	case "on":
+		limitsDisabled.Store(false)
+	case "":
+	default:
+		m.consolePrint("usage: :limits [on|off]")
+		return
+	}
+	if limitsDisabled.Load() {
+		m.consolePrint("Limits are off for this run: " + caps + " are not capped. Use :limits on to turn them back on.")
+		return
+	}
+	m.consolePrint("Limits are on: " + caps + ". Use :limits off to turn them off.")
+}
+
 func (m *model) consoleColors(arg string) {
 	switch strings.ToLower(strings.TrimSpace(arg)) {
 	case "off", "no", "plain", "0":
@@ -78,9 +100,6 @@ func chatMarkdown(msgs []ChatMessage, modelName, backend string) string {
 			b.WriteString("## AI\n\n")
 			if strings.TrimSpace(msg.Thinking) != "" {
 				b.WriteString("<details><summary>Thinking</summary>\n\n" + msg.Thinking + "\n\n</details>\n\n")
-			}
-			if strings.TrimSpace(msg.Content) != "" {
-				b.WriteString(msg.Content + "\n\n")
 			}
 			if len(msg.ToolCalls) > 0 {
 				b.WriteString("*Tool calls: " + describeCalls(msg.ToolCalls) + "*\n\n")
