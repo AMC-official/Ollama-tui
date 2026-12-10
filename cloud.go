@@ -125,6 +125,7 @@ func (m *model) reloadModels() tea.Cmd {
 	}
 	return startOllama(m.host)
 }
+
 // switchBackend moves on to the next backend and loads its models.
 func (m *model) switchBackend() tea.Cmd {
 	switch m.backend {
@@ -276,12 +277,16 @@ func (m model) keysScreen() string {
 		label(1, "OpenAI") + "  " + status(m.keyInputs[1].Value(), "OPENAI_API_KEY") + gray.Render("   platform.openai.com/api-keys"),
 		m.keyInputs[1].View(),
 		"",
-		gray.Render("Keys are saved as plain text in " + getConfigPath() + " (only you can read that file).\nYou can also set the OPENROUTER_API_KEY / OPENAI_API_KEY environment variables.\nLeave a field empty to remove its key.\n\nTab: switch field • Enter: next field (saves on the last) • Ctrl+S: save • Esc: cancel"),
+		gray.Render("Keys are saved as plain text in " + getConfigPath() + " (only you can read that file).\nYou can also set the OPENROUTER_API_KEY / OPENAI_API_KEY environment variables.\nLeave a field empty to remove its key."),
+		"",
+		keyHelp([][2]string{
+			{"Tab", "switch field"}, {"Enter", "next (saves on last)"}, {"Ctrl+S", "save"}, {"Esc", "cancel"},
+		}, m.pageInnerWidth()),
 	}
 	if sl := m.statusLine(); sl != "" {
 		rows = append(rows, "", sl)
 	}
-	return m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	return m.clampToWindow(m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...)))
 }
 
 // --- Loading the model lists ---
