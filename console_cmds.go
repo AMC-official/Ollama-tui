@@ -101,6 +101,9 @@ func chatMarkdown(msgs []ChatMessage, modelName, backend string) string {
 			if strings.TrimSpace(msg.Thinking) != "" {
 				b.WriteString("<details><summary>Thinking</summary>\n\n" + msg.Thinking + "\n\n</details>\n\n")
 			}
+			if strings.TrimSpace(msg.Content) != "" {
+				b.WriteString(msg.Content + "\n\n")
+			}
 			if len(msg.ToolCalls) > 0 {
 				b.WriteString("*Tool calls: " + describeCalls(msg.ToolCalls) + "*\n\n")
 			}
