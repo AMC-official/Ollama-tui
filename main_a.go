@@ -215,6 +215,17 @@ func normalizeHost(h string) string {
 	if h != "" && !strings.Contains(h, "://") {
 		h = "http://" + h
 	}
+	return h
+}
+
+// stopOllama shuts down the server we started. FIXED: it used to be force-killed
+// (SIGKILL), which doesn't give Ollama a chance to stop its llama-server runner
+// processes, so those were left running and kept the model in RAM. Now we ask
+// politely first and only force-kill if it doesn't exit in time.
+func stopOllama(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		// e.g. Windows can't send an interrupt: fall back to a hard kill.
 		cmd.Process.Kill()
