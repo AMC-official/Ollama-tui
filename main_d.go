@@ -270,7 +270,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.state != stateModelPull || m.pullStep != pullChecking || msg.ref != m.pullModel {
 			return m, nil
 		}
-	switch {
+		switch {
 		case msg.err != nil:
 			m.pullStep = pullInput
 			m.pullErr = msg.err.Error()
