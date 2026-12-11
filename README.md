@@ -75,7 +75,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Model filter:** Press `/` on the model screen to filter long lists (try `:free` on OpenRouter).
 * **Built-in Model Manager (local):** Pull new models from the Ollama library (`Ctrl+P`) with a size check, a free-space check, confirmation and a live progress bar showing speed and ETA. The free space must cover the model plus a 10% buffer, otherwise the download is blocked until space is freed (`r` re-checks). Delete models with confirmation (`Del`) or instantly (`Shift+D`).
 * **Ollama Library Explorer (local, `Ctrl+E` at model selection):** Browse the remote library, search by name (`/`), open a model and pick a tag. Each tag shows its name, parameters, quantization and size on separate lines; a value starting with `/` was read from the tag name (it may be wrong, or the name may have no such part). The marked model's whole description shows under the list (`d` opens it as a scrollable full screen). Before downloading it checks the exact size in the registry and the free disk space where Ollama stores models (`$OLLAMA_MODELS`, else `~/.ollama/models`); the free space must cover the model plus a 10% buffer, otherwise the download is blocked with "Not enough disk space. Required: …, Available: … Please free up space." until space is freed (`r` re-checks). The same check also reads the free RAM and GPU memory: if the model looks bigger than both, the confirmation says so, but you can still download (it may load with a small context). With enough space it asks for confirmation, then downloads through the normal pull screen.
-* **Capability Detection:** Automatically detects if your model supports Vision, Thinking, or Tools, and shows it in the header. Thinking and tools are **off at the start**, also for a model that supports them. Press `Ctrl+T` to let the model think and `Ctrl+Y` to let it call tools. Tools are experimental and some models answer badly with them on, so they stay off until you ask for them.
+* **Capability Detection:** Automatically detects if your model supports Vision, Thinking, or Tools, and shows it in the header. Thinking and tools are **off at the start**, also for a model that supports them. Press `Ctrl+T` to let the model think and `Ctrl+Y` to let it call tools. Tools are experimental and some models answer badly with them on, so they stay off until you ask for them. Your choice is saved for that model only, so it comes back the next time you pick the same model.
 * **Remote Ollama Support:** Connect to remote servers from the command line with the `--host` argument or from the model screen with `Ctrl+H`.
 * **Auto-Server Management:** Automatically starts `ollama serve` in the background when needed, and offers to stop it when you exit (only if Ollama-TUI started it).
 
@@ -92,7 +92,10 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Chat History:** Save your chats to `.json` files and load them back up anytime.
 * **Auto-save and resume:** The app keeps the open chat in a file after every reply (and when you stop one). The next time you pick the same model it asks "Continue the last chat?": `y` loads it, `n` starts fresh. A crash or a closed terminal no longer loses the talk.
 * **Vim-Style Navigation:** Use `Tab` to toggle between typing and "List Mode" to scroll and select messages.
-* **Clipboard Integration:** Copy selected AI responses directly to your system clipboard.
+* **Clipboard Integration:** Copy selected AI responses directly to your system clipboard, or press `Alt+C` in chat to copy the newest answer at once.
+* **Scroll the chat:** `PgUp` and `PgDn` page through older messages. While you read, new text does not pull the view down, and a `↓ New messages` line shows that it arrived. At the bottom the view follows the reply again.
+* **Find in the chat:** in List Mode, press `/`, type a word and press `Enter`. `n` and `p` jump to the next and previous message that holds it, and `Esc` clears the find.
+* **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown, so your terminal's own mouse selection copies just the part you want. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
 
 ### 🛠️ Tools
 
@@ -231,12 +234,17 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Enter | Chat | Send message to AI |
 | Alt + Enter / Ctrl + J | Chat | Insert a new line in your message (Shift + Enter too, in terminals that report it) |
 | Alt + S | Any | Cancel the AI mid-generation |
+| Alt + C | Chat | Copy the newest AI answer to the clipboard |
+| PgUp / PgDn | Any | Scroll through older messages (the view follows new text again at the bottom) |
 | Alt + T | Chat | Toggle the display of the model's thinking process |
 | Ctrl + T | Any | Toggle Thinking mode (if supported by the model; off by default) |
 | Ctrl + Y | Any | Toggle Tooling mode (if supported by the model; off by default) |
 | w / z / s | List | Scroll up / down (Supports AZERTY & QWERTY) |
 | Up / Down | List | Select a specific message |
 | Shift + C | List | Copy the selected message to clipboard |
+| Shift + T | List | Show the selected message alone in plain text, to select part of it (arrows, PgUp/PgDn, Home/End; Esc or Enter goes back) |
+| / | List | Find text in the chat (Enter keeps it, Esc clears it) |
+| n / p | List | Jump to the next / previous message that holds the find text |
 | Shift + N | List | Start a completely new chat |
 | Shift + S | List | Switch to a different model |
 | Shift + P | List | Open the Settings screen (system prompt, temperature, top P, top K, context) |

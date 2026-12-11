@@ -189,6 +189,15 @@ type Config struct {
 	// OpenAIBaseURL points the OpenAI backend at another OpenAI-compatible
 	// server (LM Studio, llama-server, vLLM). Empty = api.openai.com.
 	OpenAIBaseURL string `json:"openai_base_url,omitempty"`
+	// ModelPrefs holds the thinking and tools switches the user picked for
+	// one model, so they come back the same way, and only for that model.
+	ModelPrefs map[string]ModelPref `json:"model_prefs,omitempty"`
+}
+
+// ModelPref is the saved thinking/tools choice for one model.
+type ModelPref struct {
+	Thinking bool `json:"thinking,omitempty"`
+	Tools    bool `json:"tools,omitempty"`
 }
 
 type ChatMessage struct {
@@ -226,7 +235,8 @@ const (
 	stateAPIKeys
 	stateError
 	stateExiting
-	stateResume // "continue the chat saved by the last run?"
+	stateResume     // "continue the chat saved by the last run?"
+	stateSelectText // one message, full screen, in plain text, for copying part of it
 )
 
 // The steps of the "pull a model" screen.

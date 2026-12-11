@@ -108,6 +108,10 @@ func main() {
 		kInputs[i] = newKeyInput(keyPlaceholders[i])
 	}
 	kInputs[2] = newBaseInput()
+	searchIn := textinput.New()
+	searchIn.Prompt = "┃ "
+	searchIn.Placeholder = "find in the chat"
+	searchIn.CharLimit = 128
 	filterIn := textinput.New()
 	filterIn.Prompt = "┃ "
 	filterIn.Placeholder = "type to filter"
@@ -115,6 +119,7 @@ func main() {
 	cvp := viewport.New(80, 15)
 	cin := newConsoleInput()
 	vp := viewport.New(80, 20)
+	svp := viewport.New(80, 15)
 
 	r, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath("dark"),
@@ -132,12 +137,14 @@ func main() {
 		backend:             backend,
 		keyInputs:           kInputs,
 		filterInput:         filterIn,
+		searchInput:         searchIn,
 		expInput:            newExplorerInput(),
 		consoleVP:           cvp,
 		consoleIn:           cin,
 		snappedMsg:          -1,
 		host:                host,
 		viewport:            vp,
+		selectVP:            svp,
 		focusMode:           "textarea",
 		selectedMsg:         -1,
 		autoScroll:          true,

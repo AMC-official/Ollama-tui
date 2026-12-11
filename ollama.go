@@ -32,7 +32,7 @@ func fetchCapabilities(host, modelName string) tea.Cmd {
 			if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&show) == nil {
 				maxCtx = contextLengthFromInfo(show.ModelInfo)
 				if len(show.Capabilities) > 0 {
-					caps := modelCapabilitiesMsg{maxCtx: maxCtx}
+					caps := modelCapabilitiesMsg{model: modelName, maxCtx: maxCtx}
 					for _, c := range show.Capabilities {
 						switch c {
 						case "vision":
@@ -53,7 +53,7 @@ func fetchCapabilities(host, modelName string) tea.Cmd {
 		vision := strings.Contains(name, "vision") || strings.Contains(name, "llava") || strings.Contains(name, "bakllava")
 		thinking := strings.Contains(name, "deepseek-r1") || strings.Contains(name, "qwen") || strings.Contains(name, "marco-o1")
 		tools := strings.Contains(name, "llama3.1") || strings.Contains(name, "llama3.2") || strings.Contains(name, "qwen")
-		return modelCapabilitiesMsg{vision: vision, thinking: thinking, tools: tools, maxCtx: maxCtx}
+		return modelCapabilitiesMsg{model: modelName, vision: vision, thinking: thinking, tools: tools, maxCtx: maxCtx}
 	}
 }
 

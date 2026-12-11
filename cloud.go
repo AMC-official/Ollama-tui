@@ -144,9 +144,9 @@ func (m model) endpointLabel() string {
 
 func (m model) cloudCaps(id string) modelCapabilitiesMsg {
 	if info, ok := m.cloudInfo[id]; ok {
-		return modelCapabilitiesMsg{vision: info.Vision, thinking: info.Thinking, tools: info.Tools, maxCtx: info.Context}
+		return modelCapabilitiesMsg{model: id, vision: info.Vision, thinking: info.Thinking, tools: info.Tools, maxCtx: info.Context}
 	}
-	return modelCapabilitiesMsg{}
+	return modelCapabilitiesMsg{model: id}
 }
 
 // applyCaps stores what the selected model can do.
@@ -156,9 +156,14 @@ func (m *model) applyCaps(msg modelCapabilitiesMsg) {
 	m.supportsTools = msg.tools
 	// Thinking and tools start off, also for a model that supports them:
 	// tools are experimental and some models answer badly with them on.
-	// A switch the user turned on stays on when the next model supports it.
+	// A switch the user turned on stays on when the next model supports it,
+	// and the choice saved for this model wins over that.
 	m.useThinking = m.useThinking && msg.thinking
 	m.useTools = m.useTools && msg.tools
+	if p, ok := m.config.ModelPrefs[msg.model]; ok {
+		m.useThinking = p.Thinking && msg.thinking
+		m.useTools = p.Tools && msg.tools
+	}
 	m.modelMaxCtx = msg.maxCtx
 	m.updateViewport()
 }

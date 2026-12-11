@@ -15,6 +15,127 @@ import (
 // updateKeyB handles the keys of the model screen and the chat screen.
 // The other screens are handled by updateKeyA (input.go): Update calls that
 // one first and comes here when it reports handled=false.
+// lastAnswer is the index of the newest AI reply that has text, or -1 when
+// the chat has no answer yet. Alt+C copies it.
+func (m model) lastAnswer() int {
+	for i := len(m.messages) - 1; i >= 0; i-- {
+		if m.messages[i].Role == "AI" && strings.TrimSpace(m.messages[i].Content) != "" {
+			return i
+		}
+	}
+	return -1
+}
+
+// saveModelPref stores the thinking/tools switches for the model in use, so
+// they come back the same way the next time that model is picked. Other
+// models keep their own choice.
+func (m *model) saveModelPref() {
+	if len(m.models) == 0 || m.cursor < 0 || m.cursor >= len(m.models) {
+		return
+	}
+	name := m.models[m.cursor]
+	if m.config.ModelPrefs == nil {
+		m.config.ModelPrefs = make(map[string]ModelPref)
+	}
+	p := m.config.ModelPrefs[name]
+	p.Thinking = m.useThinking
+	p.Tools = m.useTools
+	m.config.ModelPrefs[name] = p
+	saveConfig(m.config)
+}
+
+// --- Finding text in the chat ---
+
+// openSearch starts the find box in the chat history.
+func (m *model) openSearch() {
+	m.searchMode = true
+	m.searchTerm = ""
+	m.searchInput.SetValue("")
+	m.searchInput.Focus()
+	m.searchHits = nil
+	m.searchPos = -1
+}
+
+// endSearch leaves the find box. Keep shows the term and its hits; without
+// keep the find is cleared and the selection stays where it is.
+func (m *model) endSearch(keep bool) {
+	m.searchMode = false
+	m.searchInput.Blur()
+	if keep {
+		return
+	}
+	m.searchTerm = ""
+	m.searchInput.SetValue("")
+	m.searchHits = nil
+	m.searchPos = -1
+}
+
+// findInChat marks every message that holds the term and jumps to the first
+// hit at or after the selected message.
+func (m *model) findInChat() {
+	m.searchHits = m.searchHits[:0]
+	term := strings.ToLower(strings.TrimSpace(m.searchTerm))
+	if term != "" {
+		for i, msg := range m.messages {
+			if strings.Contains(strings.ToLower(msg.Content), term) {
+				m.searchHits = append(m.searchHits, i)
+			}
+		}
+	}
+	if len(m.searchHits) == 0 {
+		m.searchPos = -1
+		return
+	}
+	from := m.selectedMsg
+	if from < 0 {
+		from = 0
+	}
+	m.searchPos = 0
+	for k, idx := range m.searchHits {
+		if idx >= from {
+			m.searchPos = k
+			break
+		}
+	}
+	m.jumpToHit()
+}
+
+// jumpToHit selects the marked hit and scrolls it into view.
+func (m *model) jumpToHit() {
+	if m.searchPos < 0 || m.searchPos >= len(m.searchHits) {
+		return
+	}
+	m.selectedMsg = m.searchHits[m.searchPos]
+	m.autoScroll = m.selectedMsg == len(m.messages)-1
+	m.snappedMsg = -1 // let updateViewport scroll to the new message
+	m.updateViewport()
+}
+
+// stepHit moves to the next (+1) or previous (-1) hit and wraps around.
+func (m *model) stepHit(d int) {
+	if len(m.searchHits) == 0 {
+		return
+	}
+	if m.searchPos < 0 {
+		m.searchPos = 0
+	} else {
+		m.searchPos = (m.searchPos + d + len(m.searchHits)) % len(m.searchHits)
+	}
+	m.jumpToHit()
+}
+
+// searchStatus is the short line under the help: how many hits, which one.
+// It is empty when no find is active.
+func (m model) searchStatus() string {
+	if strings.TrimSpace(m.searchTerm) == "" {
+		return ""
+	}
+	if len(m.searchHits) == 0 {
+		return "No message holds \"" + m.searchTerm + "\"."
+	}
+	return fmt.Sprintf("Match %d of %d for \"%s\"", m.searchPos+1, len(m.searchHits), m.searchTerm)
+}
+
 func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 	if m.state == stateSelectModel {
 		// A delete is waiting for y/n.
@@ -178,6 +299,40 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 	}
 
 	if m.state == stateChat {
+		if msg.String() == "pgup" || msg.String() == "pgdown" {
+			// Page through the chat. The view stops following the reply while
+			// the user reads older messages, and follows again at the bottom.
+			if msg.String() == "pgup" {
+				m.viewport.PageUp()
+			} else {
+				m.viewport.PageDown()
+			}
+			m.autoScroll = m.viewport.AtBottom()
+			if m.autoScroll {
+				m.missedNew = false
+			}
+			m.snappedMsg = -1 // the user moved the view, not the selection
+			return m, nil
+		}
+
+		if msg.String() == "alt+c" {
+			// Copy the newest answer without leaving the input box.
+			if i := m.lastAnswer(); i >= 0 {
+				if err := clipboard.WriteAll(m.messages[i].Content); err != nil {
+					m.statusMsg = "Copy failed: " + err.Error() + " (is xclip installed?)"
+					m.statusIsError = true
+				} else {
+					m.statusMsg = "Copied the last answer."
+					m.statusIsError = false
+				}
+			} else {
+				m.statusMsg = "No answer to copy yet."
+				m.statusIsError = true
+			}
+			cmds = append(cmds, clearStatusCmd(3*time.Second))
+			return m, tea.Batch(cmds...)
+		}
+
 		if msg.String() == "alt+s" && m.isThinking {
 			if m.cancelStream != nil {
 				m.cancelStream()
@@ -190,6 +345,14 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				m.messages[last].Elapsed = formatDuration(time.Since(m.genStart))
 			}
 			m.saveSession()
+			m.updateViewport()
+			return m, nil
+		}
+
+		if msg.String() == "esc" && (m.searchMode || m.searchTerm != "") {
+			// Esc clears the find in the chat before it leaves list mode.
+			m.endSearch(false)
+			m.statusMsg = ""
 			m.updateViewport()
 			return m, nil
 		}
@@ -212,6 +375,7 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+t" {
 			if m.supportsThinking {
 				m.useThinking = !m.useThinking
+				m.saveModelPref()
 				m.statusMsg = fmt.Sprintf("Thinking: %v", m.useThinking)
 				cmds = append(cmds, clearStatusCmd(3*time.Second))
 			} else {
@@ -224,6 +388,7 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+y" {
 			if m.supportsTools {
 				m.useTools = !m.useTools
+				m.saveModelPref()
 				m.statusMsg = fmt.Sprintf("Tools: %v", m.useTools)
 				cmds = append(cmds, clearStatusCmd(3*time.Second))
 			} else {
@@ -243,7 +408,48 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 		}
 
 		if m.focusMode == "list" {
+			// Typing in the find box: every key belongs to it.
+			if m.searchMode {
+				switch msg.String() {
+				case "esc":
+					m.endSearch(false)
+					m.updateViewport()
+					return m, nil
+				case "enter":
+					m.endSearch(true)
+					m.statusMsg = m.searchStatus()
+					m.statusIsError = len(m.searchHits) == 0
+					cmds = append(cmds, clearStatusCmd(5*time.Second))
+					return m, tea.Batch(cmds...)
+				case "up":
+					m.stepHit(-1)
+					return m, nil
+				case "down":
+					m.stepHit(1)
+					return m, nil
+				}
+				var cmd tea.Cmd
+				m.searchInput, cmd = m.searchInput.Update(msg)
+				m.searchTerm = m.searchInput.Value()
+				m.findInChat()
+				return m, cmd
+			}
 			switch msg.String() {
+			case "/":
+				m.openSearch()
+				return m, nil
+			case "n":
+				m.stepHit(1)
+				m.statusMsg = m.searchStatus()
+				m.statusIsError = len(m.searchHits) == 0
+				cmds = append(cmds, clearStatusCmd(3*time.Second))
+				return m, tea.Batch(cmds...)
+			case "p":
+				m.stepHit(-1)
+				m.statusMsg = m.searchStatus()
+				m.statusIsError = len(m.searchHits) == 0
+				cmds = append(cmds, clearStatusCmd(3*time.Second))
+				return m, tea.Batch(cmds...)
 			case "up", "k":
 				if m.selectedMsg > 0 {
 					m.selectedMsg--
@@ -274,6 +480,12 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 						m.statusIsError = false
 					}
 					cmds = append(cmds, clearStatusCmd(5*time.Second))
+				}
+			case "T":
+				// Plain text of one message, so a part of it can be selected.
+				if m.selectedMsg >= 0 && m.selectedMsg < len(m.messages) {
+					m.openSelectText(m.selectedMsg)
+					return m, nil
 				}
 			case "V":
 				if ref, ok := m.imageForMessage(m.selectedMsg); ok {

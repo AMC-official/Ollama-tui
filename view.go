@@ -90,7 +90,8 @@ func (m model) renderScrollableList(items []string, cursor int, maxHeight int) s
 func (m model) chatHelpText() string {
 	if m.focusMode == "list" {
 		pairs := [][2]string{
-			{"w/z/s", "scroll"}, {"↑/↓", "select"}, {"C", "copy"},
+			{"w/z/s", "scroll"}, {"↑/↓", "select"}, {"C", "copy"}, {"T", "select text"},
+			{"/", "find"}, {"n/p", "next/prev match"},
 			{"N", "new"}, {"S", "switch"}, {"P", "settings"},
 			{"J", "save"}, {"B", "branch"}, {"Ctrl+O", "history"},
 		}
@@ -107,7 +108,8 @@ func (m model) chatHelpText() string {
 		prefix = lipgloss.NewStyle().Foreground(colorYellow).Bold(true).Render(fmt.Sprintf("[%d Attached]", len(m.attachments))) + " "
 	}
 	pairs := [][2]string{
-		{"Ctrl+F", "attach file"}, {"Alt+Enter", "new line"}, {"Tab", "for list"},
+		{"Ctrl+F", "attach file"}, {"Alt+Enter", "new line"}, {"Alt+C", "copy last"},
+		{"PgUp/PgDn", "scroll"}, {"Tab", "for list"},
 	}
 	if len(m.attachments) > 0 {
 		pairs = append(pairs, [2]string{"Ctrl+L", "manage"})
@@ -130,6 +132,35 @@ func (m model) chatHelpLines() int {
 		return 1
 	}
 	return strings.Count(m.chatHelpText(), "\n") + 1
+}
+
+// plainWrap wraps text to width with no colours and no markdown.
+func plainWrap(text string, width int) string {
+	if width < 10 {
+		width = 10
+	}
+	return lipgloss.NewStyle().Width(width).Render(text)
+}
+
+// openSelectText shows one message alone in plain text, so the terminal's own
+// selection can copy just a part of it.
+func (m *model) openSelectText(i int) {
+	if i < 0 || i >= len(m.messages) {
+		return
+	}
+	msg := m.messages[i]
+	text := msg.Content
+	if msg.Role == "Tool" {
+		text = msg.ToolName + " → " + msg.Content
+	}
+	if msg.Thinking != "" && m.showThinking {
+		text = "[Thinking]\n" + msg.Thinking + "\n\n" + text
+	}
+	m.selectMsgIndex = i
+	m.selectText = text
+	m.selectVP.SetContent(plainWrap(text, m.selectVP.Width-2))
+	m.selectVP.GotoTop()
+	m.state = stateSelectText
 }
 
 func (m model) View() string {
@@ -329,6 +360,7 @@ func (m model) View() string {
 				title += "Check your connection or key (Ctrl+K), then press Ctrl+R to try again.\n"
 			} else {
 				title += "Press Ctrl+R to try again (it starts Ollama if needed), or Ctrl+H to use another host.\n"
+				title += grayText("If Ollama is not running, start it in another terminal: ollama serve") + "\n"
 			}
 		case m.isCloud():
 			title += "(no models found)\n"
@@ -353,6 +385,31 @@ func (m model) View() string {
 		return m.clampToWindow(m.pageStyle().Render(title))
 	}
 
+	if m.state == stateSelectText {
+		// The message alone, in plain text: no markdown, no colours.
+		who := "Message"
+		if i := m.selectMsgIndex; i >= 0 && i < len(m.messages) {
+			switch m.messages[i].Role {
+			case "You":
+				who = "Your message"
+			case "AI":
+				who = "AI answer"
+			case "Tool":
+				who = "Tool result"
+			}
+		}
+		rows := []string{
+			aiLabelStyle.Render(who) + " " + grayText("(plain text - select it with your mouse)"),
+			"",
+			m.selectVP.View(),
+			"",
+			keyHelp([][2]string{
+				{"↑/↓", "line"}, {"PgUp/PgDn", "page"}, {"Home/End", "start/end"}, {"Esc/Enter", "back"},
+			}, m.pageInnerWidth()),
+		}
+		return m.clampToWindow(m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...)))
+	}
+
 	// --- CHAT STATE UI ---
 	modelName := m.models[m.cursor]
 	header := m.headerView(modelName)
@@ -361,7 +418,11 @@ func (m model) View() string {
 	taView := textareaStyle.Render(m.textarea.View())
 
 	var statusText string
-	if m.statusMsg != "" {
+	if m.searchMode {
+		statusText = lipgloss.NewStyle().Foreground(colorYellow).Bold(true).Render("[FIND]") + " " + m.searchInput.View() + grayText("  Enter keep • Esc clear")
+	} else if m.missedNew && !m.autoScroll {
+		statusText = lipgloss.NewStyle().Foreground(colorYellow).Bold(true).Render("↓ New messages") + grayText("  PgDn to follow")
+	} else if m.statusMsg != "" {
 		if m.statusIsError {
 			statusText = lipgloss.NewStyle().Foreground(colorRed).Render(m.statusMsg)
 		} else {

@@ -66,6 +66,15 @@ type model struct {
 	toolRounds       int        // tool rounds used by the current answer
 	autoScroll       bool
 	isSwitchingModel bool
+	searchMode       bool   // typing a find term in the chat history?
+	searchTerm       string // the last find term
+	searchInput      textinput.Model
+	searchHits       []int             // messages that hold the term
+	searchPos        int               // which hit is marked (-1 = none)
+	missedNew        bool              // text arrived while the user reads older messages
+	selectMsgIndex   int               // the message the text view shows
+	selectVP         viewport.Model    // scroll area of the text view
+	selectText       string            // the text the view shows, whole
 	deleteTarget     string            // model waiting for a y/n delete confirmation
 	selectAfterFetch string            // highlight this model after the next model-list refresh
 	pullInputs       [2]textarea.Model // model name, parameters/tag
@@ -272,6 +281,7 @@ type fileEditedMsg struct {
 	text  string
 }
 type modelCapabilitiesMsg struct {
+	model    string // which model these capabilities belong to
 	vision   bool
 	thinking bool
 	tools    bool

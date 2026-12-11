@@ -63,6 +63,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.keyInputs[i].Width = kw
 		}
 		m.filterInput.Width = kw
+		m.searchInput.Width = kw
 		m.expInput.Width = kw
 		// The description screen sits inside the page frame too.
 		m.expDescVP.Width = m.pageInnerWidth()
@@ -74,6 +75,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// space left inside the frame, not to the whole window. Frame lines:
 		// margin, border, title, blank, rule, output, rule, input, blank, help,
 		// border, margin. The console still scrolls inside its own area.
+		// The text view shows one message inside the page frame.
+		m.selectVP.Width = m.pageInnerWidth()
+		m.selectVP.Height = m.pageInnerHeight() - 5
+		if m.selectVP.Height < 1 {
+			m.selectVP.Height = 1
+		}
+		if m.state == stateSelectText {
+			m.selectVP.SetContent(plainWrap(m.selectText, m.selectVP.Width-2))
+		}
 		m.consoleVP.Width = m.pageInnerWidth()
 		innerH := m.pageInnerHeight() - 9 // title, two blanks, two rules, input, help lines
 		if innerH < 1 {
@@ -102,7 +112,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ollamaMissingMsg:
 		m.state = stateError
-		m.errText = "you need to install Ollama CLI tools\n\nGet it at: https://ollama.com/"
+		m.errText = "you need to install Ollama CLI tools\n\nGet it at: https://ollama.com/\n\nPress r to try again, Esc to quit."
 		m.keepServer = false
 
 	case noModelsMsg:
@@ -239,6 +249,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusIsError = true
 				cmds = append(cmds, clearStatusCmd(5*time.Second))
 			}
+		}
+		// The user reads older messages: mark the new text instead of pulling
+		// the view down to it.
+		if !m.autoScroll {
+			m.missedNew = true
 		}
 		// Redrawing (markdown!) on every single chunk gets slower and slower as the
 		// reply grows, so the text is drawn by the next render tick instead.
@@ -518,6 +533,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateViewport()
 			if m.autoScroll {
 				m.viewport.GotoBottom()
+			} else {
+				m.missedNew = true // the finished reply is above the view, too
 			}
 		}
 

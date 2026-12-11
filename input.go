@@ -27,6 +27,16 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 			}
 			return m, tea.Quit, true
 		}
+		if msg.String() == "r" || msg.String() == "R" {
+			// Try again: this starts Ollama when it is installed, and loads
+			// the model list when the install is already fine.
+			m.state = stateSelectModel
+			m.listError = ""
+			m.errText = ""
+			m.statusMsg = "Trying again..."
+			m.statusIsError = false
+			return m, (&m).reloadModels(), true
+		}
 		if msg.String() == "enter" || msg.String() == "esc" {
 			if !m.keepServer {
 				stopOllama(m.ollamaCmd)
@@ -55,6 +65,29 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 		} else {
 			return m, tea.Quit, true
 		}
+	}
+
+	// One message, full screen, in plain text: the terminal's own selection
+	// copies just the part the user wants.
+	if m.state == stateSelectText {
+		switch msg.String() {
+		case "esc", "enter":
+			m.state = stateChat
+			return m, nil, true
+		case "up", "k":
+			m.selectVP.LineUp(1)
+		case "down", "j":
+			m.selectVP.LineDown(1)
+		case "pgup":
+			m.selectVP.PageUp()
+		case "pgdown":
+			m.selectVP.PageDown()
+		case "home", "g":
+			m.selectVP.GotoTop()
+		case "end", "G":
+			m.selectVP.GotoBottom()
+		}
+		return m, nil, true
 	}
 
 	// Ctrl+G opens the console from anywhere.

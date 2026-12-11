@@ -29,3 +29,27 @@ func TestThinkingAndToolsStartOff(t *testing.T) {
 		t.Error("the switches stayed on for a model without the capability")
 	}
 }
+
+// The switches the user picks for one model are saved, and come back for that
+// model only.
+func TestModelPrefsComeBack(t *testing.T) {
+	m := screenFitModel(80, 24)
+	m.config.ModelPrefs = map[string]ModelPref{"llama3.2": {Thinking: true, Tools: true}}
+
+	m.applyCaps(modelCapabilitiesMsg{model: "llama3.2", thinking: true, tools: true})
+	if !m.useThinking || !m.useTools {
+		t.Errorf("the saved choice for llama3.2 was lost: thinking=%v tools=%v", m.useThinking, m.useTools)
+	}
+
+	// A saved "on" cannot reach a model that cannot do it.
+	m.applyCaps(modelCapabilitiesMsg{model: "llama3.2"})
+	if m.useThinking || m.useTools {
+		t.Error("the saved switch stayed on for a model without the capability")
+	}
+
+	// Another model starts with them off.
+	m.applyCaps(modelCapabilitiesMsg{model: "qwen3", thinking: true, tools: true})
+	if m.useThinking || m.useTools {
+		t.Errorf("a model with no saved choice started with them on: thinking=%v tools=%v", m.useThinking, m.useTools)
+	}
+}
