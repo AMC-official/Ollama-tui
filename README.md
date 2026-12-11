@@ -71,10 +71,11 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Ollama, OpenRouter and OpenAI:** Cycle between them with `Ctrl+B` on the model screen. Your chat history carries over when you switch.
 * **Cloud models:** Hundreds of models through OpenRouter (including free `:free` ones) and OpenAI's chat models, with live streaming, vision, tools and reasoning text.
 * **API key screen:** Press `Ctrl+K` to add your keys (masked while you type). The `OPENROUTER_API_KEY` and `OPENAI_API_KEY` environment variables work too.
+* **Any OpenAI-compatible server:** The same screen has an **OpenAI base URL** field. Point it at LM Studio, `llama-server`, vLLM or another server that speaks the OpenAI API (for example `http://localhost:1234/v1`) and its models appear in the OpenAI list. A key is only sent when you set one. Leave the field empty to use `api.openai.com`.
 * **Model filter:** Press `/` on the model screen to filter long lists (try `:free` on OpenRouter).
 * **Built-in Model Manager (local):** Pull new models from the Ollama library (`Ctrl+P`) with a size check, a free-space check, confirmation and a live progress bar showing speed and ETA. The free space must cover the model plus a 10% buffer, otherwise the download is blocked until space is freed (`r` re-checks). Delete models with confirmation (`Del`) or instantly (`Shift+D`).
-* **Ollama Library Explorer (local, `Ctrl+E` at model selection):** Browse the remote library, search by name (`/`), open a model and pick a tag. Each tag shows its name, parameters, quantization and size on separate lines; a value starting with `/` was read from the tag name (it may be wrong, or the name may have no such part). The marked model's whole description shows under the list (`d` opens it as a scrollable full screen). Before downloading it checks the exact size in the registry and the free disk space where Ollama stores models (`$OLLAMA_MODELS`, else `~/.ollama/models`); the free space must cover the model plus a 10% buffer, otherwise the download is blocked with "Not enough disk space. Required: …, Available: … Please free up space." until space is freed (`r` re-checks). With enough space it asks for confirmation, then downloads through the normal pull screen.
-* **Capability Detection:** Automatically detects if your model supports Vision, Thinking, or Tools, and shows it in the header.
+* **Ollama Library Explorer (local, `Ctrl+E` at model selection):** Browse the remote library, search by name (`/`), open a model and pick a tag. Each tag shows its name, parameters, quantization and size on separate lines; a value starting with `/` was read from the tag name (it may be wrong, or the name may have no such part). The marked model's whole description shows under the list (`d` opens it as a scrollable full screen). Before downloading it checks the exact size in the registry and the free disk space where Ollama stores models (`$OLLAMA_MODELS`, else `~/.ollama/models`); the free space must cover the model plus a 10% buffer, otherwise the download is blocked with "Not enough disk space. Required: …, Available: … Please free up space." until space is freed (`r` re-checks). The same check also reads the free RAM and GPU memory: if the model looks bigger than both, the confirmation says so, but you can still download (it may load with a small context). With enough space it asks for confirmation, then downloads through the normal pull screen.
+* **Capability Detection:** Automatically detects if your model supports Vision, Thinking, or Tools, and shows it in the header. Thinking and tools are **off at the start**, also for a model that supports them. Press `Ctrl+T` to let the model think and `Ctrl+Y` to let it call tools. Tools are experimental and some models answer badly with them on, so they stay off until you ask for them.
 * **Remote Ollama Support:** Connect to remote servers from the command line with the `--host` argument or from the model screen with `Ctrl+H`.
 * **Auto-Server Management:** Automatically starts `ollama serve` in the background when needed, and offers to stop it when you exit (only if Ollama-TUI started it).
 
@@ -89,12 +90,13 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Thinking Viewer:** Press `Alt+T` to see the model's chain-of-thought (gray italic text) before the final response.
 * **Branching:** Go back in time, pick a past message, and branch the conversation like ChatGPT.
 * **Chat History:** Save your chats to `.json` files and load them back up anytime.
+* **Auto-save and resume:** The app keeps the open chat in a file after every reply (and when you stop one). The next time you pick the same model it asks "Continue the last chat?": `y` loads it, `n` starts fresh. A crash or a closed terminal no longer loses the talk.
 * **Vim-Style Navigation:** Use `Tab` to toggle between typing and "List Mode" to scroll and select messages.
 * **Clipboard Integration:** Copy selected AI responses directly to your system clipboard.
 
 ### 🛠️ Tools
 
-When the model supports tool calling (toggle with `Ctrl+Y`), the AI can use these tools. They all run locally on your machine and are read-only:
+When the model supports tool calling, the AI can use these tools. They are **off by default**: press `Ctrl+Y` to turn them on for the chat, and `Ctrl+Y` again to turn them off. They all run locally on your machine and are read-only:
 
 | Tool | What it does |
 | --- | --- |
@@ -230,8 +232,8 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Alt + Enter / Ctrl + J | Chat | Insert a new line in your message (Shift + Enter too, in terminals that report it) |
 | Alt + S | Any | Cancel the AI mid-generation |
 | Alt + T | Chat | Toggle the display of the model's thinking process |
-| Ctrl + T | Any | Toggle Thinking mode (if supported by the model) |
-| Ctrl + Y | Any | Toggle Tooling mode (if supported by the model) |
+| Ctrl + T | Any | Toggle Thinking mode (if supported by the model; off by default) |
+| Ctrl + Y | Any | Toggle Tooling mode (if supported by the model; off by default) |
 | w / z / s | List | Scroll up / down (Supports AZERTY & QWERTY) |
 | Up / Down | List | Select a specific message |
 | Shift + C | List | Copy the selected message to clipboard |
@@ -254,7 +256,7 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Up / Down (or k / j) | Move through the list |
 | Enter | Select the model |
 | Ctrl + B | Cycle the backend: Ollama, OpenRouter, OpenAI |
-| Ctrl + K | Add or edit your API keys |
+| Ctrl + K | Add or edit your API keys, and the OpenAI-compatible base URL |
 | Ctrl + R | Reload the model list (starts local Ollama first if it is not running) |
 | / | Filter the list (Enter keeps the filter, Esc clears it) |
 | Ctrl + H | Change the Ollama host URL (local Ollama only) |
@@ -343,6 +345,7 @@ Press **`Alt+H`** in Chat Mode to show or hide the CPU, RAM, swap (only when it 
 * **Settings and keys:** `config.json` in your user config folder (`~/.config/ollama-tui/` on Linux).
 * **Saved chats:** `~/.local/share/ollama-tui/chats/` (chats saved by older versions are moved there automatically).
 * **Saved console logs:** `~/.local/share/ollama-tui/console/`, as `.json` files with the log lines, the model and the token totals.
+* **The open chat:** `~/.local/share/ollama-tui/session.json`, written after every reply so the next run can offer it back.
 
 ## 🧪 Development & Tests
 
@@ -351,6 +354,25 @@ go test -v .
 ```
 
 The tests cover the parts that don't need a screen: the token splitter and the conversation dump, the image viewer's protocol detection and escape codes, message building, the calculator and file-tool safety checks, the OpenAI/OpenRouter stream parser, model list parsing and the formatting helpers. Please run them before opening a pull request.
+
+A GitHub workflow (`.github/workflows/test.yml`) builds and vets the code on Linux, macOS and Windows and runs the tests on Linux, so a broken platform shows up before a release is made.
+
+### Where the code lives
+
+Everything is one Go package (`main`), because every screen is a method on the same `model` and they all share its fields. Files are named after their job, not their history:
+
+| File | What it holds |
+| --- | --- |
+| `main.go`, `app.go`, `types.go` | Startup, the `model`, config, folders, shared types |
+| `update.go`, `input.go`, `input_chat.go` | Message dispatch and key handling |
+| `view.go`, `screen.go`, `header.go`, `format.go` | Screens, page frame, header, formatting |
+| `chat.go`, `reply.go`, `ollama.go` | Chat box, the reply cycle, Ollama calls |
+| `pull.go`, `settings.go`, `tools.go`, `editor.go` | Model pull, settings, local tools, nano editing |
+| `explorer*.go`, `diskspace_*.go` | The library explorer and the per-OS disk check |
+| `console*.go` | The console and its commands |
+| `cloud.go`, `imageview*.go`, `tokenize.go`, `tokenview.go`, `stats.go`, `memfit.go`, `session.go` | Backends, image viewer, tokens, load, memory fit, saved chat |
+
+`doc.go` has the same map as a package comment. Each test file sits next to the code it tests.
 
 ## 🖥️ Platform Support
 
@@ -373,7 +395,6 @@ The tests cover the parts that don't need a screen: the token splitter and the c
 - The context meter is an estimate (about 4 characters per token). For Ollama it uses your context setting (4096 by default), for cloud models the model's own limit.
 - For OpenAI, vision, tools and reasoning support are guessed from the model name, because the API doesn't report them.
 - On cloud backends the Thinking toggle only controls whether reasoning text is shown. OpenAI's reasoning models also reject a custom temperature, so leave that field empty for them.
-- Custom OpenAI-compatible endpoints (like LM Studio or `llama-server`) can't be configured yet.
 - Pulling, deleting and changing the host only work for local Ollama.
 - Token colorizing is still a bit experimental so it might act up a bit (or a lot)
 

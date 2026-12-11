@@ -33,6 +33,29 @@ builds:
       - arm64
       - "386"
 
+# Release notes: only the commits that say something, sorted into groups. The
+# commit message decides the group (feat, fix, docs...); everything else lands
+# in "Other changes".
+changelog:
+  use: github
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))?!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))?!?:.+$'
+      order: 1
+    - title: Documentation
+      regexp: '^.*?docs(\(.+\))?!?:.+$'
+      order: 2
+    - title: Other changes
+      order: 999
+  filters:
+    exclude:
+      - '^(ci|chore|test|style)(\(.+\))?!?:'
+      - '^Merge (pull request|branch)'
+
 archives:
   - id: posix-archive
     builds:
