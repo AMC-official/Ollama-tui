@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -214,9 +213,7 @@ func startGenerate(ctx context.Context, host, modelName string, msgs []OllamaCha
 }
 
 func loadHistoryFiles() tea.Msg {
-	files, _ := filepath.Glob(filepath.Join(historyDir(), "*.json"))
-	sort.Sort(sort.Reverse(sort.StringSlice(files)))
-	return historyFilesMsg{files: files}
+	return historyFilesMsg{files: loadHistoryFileList()}
 }
 
 // --- File Parsing Helpers ---

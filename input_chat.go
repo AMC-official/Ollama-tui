@@ -26,6 +26,68 @@ func (m model) lastAnswer() int {
 	return -1
 }
 
+// lastUserIndex is the index of the newest "You" message, or -1.
+func (m model) lastUserIndex() int {
+	for i := len(m.messages) - 1; i >= 0; i-- {
+		if m.messages[i].Role == "You" {
+			return i
+		}
+	}
+	return -1
+}
+
+// regenerateLast asks the last question again: the old answer and its tool
+// calls are dropped. Notes the app adds with a send (a picture or file note)
+// stay, so the model sees the same files again. A note about a failed
+// request ("⚠️ Error: ...") is dropped with the answer: it is not part of
+// the talk. It reports false when there is no question to ask again.
+func (m *model) regenerateLast() bool {
+	u := m.lastUserIndex()
+	if u < 0 {
+		return false
+	}
+	kept := m.messages[:u+1]
+	for _, msg := range m.messages[u+1:] {
+		if msg.Role == "System" && !strings.HasPrefix(msg.Content, "⚠️ Error:") {
+			kept = append(kept, msg)
+		}
+	}
+	m.messages = kept
+	m.endSearch(false)
+	m.selectedMsg = -1
+	m.snappedMsg = -1
+	m.missedNew = false
+	m.renderedCache = nil
+	return true
+}
+
+// editLastQuestion puts the last question back into the input box for editing.
+// The old exchange is removed, so sending the edited text does not leave the
+// question twice in the chat. It reports false when there is no question.
+func (m *model) editLastQuestion() bool {
+	u := m.lastUserIndex()
+	if u < 0 {
+		return false
+	}
+	text := m.messages[u].Content
+	// Notes with the send (picture or file) did not come from the user. They
+	// go with the exchange, so the edited text is sent on its own. (Keep the
+	// attachments themselves: they are still open in the input box.)
+	m.messages = m.messages[:u]
+	m.endSearch(false)
+	m.selectedMsg = -1
+	m.snappedMsg = -1
+	m.missedNew = false
+	m.renderedCache = nil
+	m.focusMode = "textarea"
+	m.textarea.SetValue(text)
+	m.textarea.CursorEnd()
+	m.textarea.Focus()
+	m.autoScroll = true
+	m.updateViewport()
+	return true
+}
+
 // saveModelPref stores the thinking/tools switches for the model in use, so
 // they come back the same way the next time that model is picked. Other
 // models keep their own choice.
@@ -475,6 +537,35 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 			case "s":
 				m.viewport.LineDown(1)
 				m.autoScroll = m.viewport.AtBottom() // back at the bottom: follow the reply again
+			case "R":
+				// Ask the last question again (the old answer is dropped).
+				if m.isThinking {
+					cmds = append(cmds, m.setBusyStatus())
+					break
+				}
+				if m.regenerateLast() {
+					cmds = append(cmds, m.beginReply(nil, true, m.useTools))
+				} else {
+					m.statusMsg = "No question to ask again yet."
+					m.statusIsError = true
+					cmds = append(cmds, clearStatusCmd(5*time.Second))
+				}
+			case "E":
+				// Put the last question back in the input box to change it.
+				if m.isThinking {
+					cmds = append(cmds, m.setBusyStatus())
+					break
+				}
+				if !m.editLastQuestion() {
+					m.statusMsg = "No question to edit yet."
+					m.statusIsError = true
+					cmds = append(cmds, clearStatusCmd(5*time.Second))
+				} else {
+					m.statusMsg = "Last question is in the input box. Change it, then press Enter to send."
+					m.statusIsError = false
+					cmds = append(cmds, clearStatusCmd(5*time.Second))
+				}
+				return m, tea.Batch(cmds...)
 			case "C":
 				if m.selectedMsg >= 0 && m.selectedMsg < len(m.messages) {
 					if err := clipboard.WriteAll(m.messages[m.selectedMsg].Content); err != nil {
@@ -571,6 +662,14 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, tea.Batch(cmds...)
+		}
+
+		if msg.String() == "ctrl+u" && m.focusMode == "textarea" {
+			// Snippets only read the list and fill the input box, so they
+			// are also safe while a reply streams in. (While streaming,
+			// focus stays in the textarea; insertSnippet only sets text.)
+			m.openSnippets()
+			return m, nil
 		}
 
 		if m.focusMode == "textarea" && !m.isThinking {

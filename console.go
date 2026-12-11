@@ -295,6 +295,10 @@ func (m *model) runConsole(line string) tea.Cmd {
 		m.consoleSave(arg)
 	case "logs", "path":
 		m.consoleLogs()
+	case "sudo":
+		m.consolePrint("Nice try.")
+	case "doas":
+		m.consolePrint("Nice try (Secure Edition ™)")
 	case "llama":
 		m.consolePrint("cpp")
 	default:

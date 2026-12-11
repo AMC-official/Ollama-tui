@@ -89,13 +89,16 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Generation Timer:** A live "waiting for the model" counter while a model loads, and the total time shown under every reply.
 * **Thinking Viewer:** Press `Alt+T` to see the model's chain-of-thought (gray italic text) before the final response.
 * **Branching:** Go back in time, pick a past message, and branch the conversation like ChatGPT.
-* **Chat History:** Save your chats to `.json` files and load them back up anytime.
+* **Chat History:** Save your chats to `.json` files and load them back up anytime. In the history browser (`Ctrl+O`), `/` filters by name, `r` renames the marked chat, and `Del` deletes it after a question.
 * **Auto-save and resume:** The app keeps the open chat in a file after every reply (and when you stop one). The next time you pick the same model it asks "Continue the last chat?": `y` loads it, `n` starts fresh. A crash or a closed terminal no longer loses the talk.
 * **Vim-Style Navigation:** Use `Tab` to toggle between typing and "List Mode" to scroll and select messages.
 * **Clipboard Integration:** Copy selected AI responses directly to your system clipboard, or press `Alt+C` in chat to copy the newest answer at once.
 * **Scroll the chat:** `PgUp` and `PgDn` page through older messages. While you read, new text does not pull the view down, and a `↓ New messages` line shows that it arrived. At the bottom the view follows the reply again.
 * **Find in the chat:** in List Mode, press `/`, type a word and press `Enter`. `n` and `p` jump to the next and previous message that holds it, and `Esc` clears the find.
 * **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown and no frame, so your terminal's own mouse selection copies just the text, without border characters or trailing blanks. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
+* **Regenerate and edit:** in List Mode, `R` asks your last question again (the old answer is dropped), and `E` puts your last question back in the input box so you can change it and send it again.
+* **Tokens under each reply:** every answer shows how long it took and, when the server reports them, how many tokens went in and out and the speed in tokens per second.
+* **Saved snippets:** `Ctrl+U` opens your saved prompts. `Enter` puts the marked one in the input box (it is not sent for you), `n` saves a new one, and `Del` deletes one after a question. Snippets live in your config file.
 
 ### 🛠️ Tools
 
@@ -235,6 +238,7 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Alt + Enter / Ctrl + J | Chat | Insert a new line in your message (Shift + Enter too, in terminals that report it) |
 | Alt + S | Any | Cancel the AI mid-generation |
 | Alt + C | Chat | Copy the newest AI answer to the clipboard |
+| Ctrl + U | Chat | Open saved snippets (Enter inserts one, `n` adds one, `Del` deletes one) |
 | PgUp / PgDn | Chat | Scroll through older messages (the view follows new text again at the bottom) |
 | Alt + T | Chat | Toggle the display of the model's thinking process |
 | Ctrl + T | Any | Toggle Thinking mode (if supported by the model; off by default) |
@@ -245,6 +249,8 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Shift + T | List | Show the selected message alone in plain text, to select part of it (arrows, PgUp/PgDn, Home/End; Esc or Enter goes back) |
 | / | List | Find text in the chat (Enter keeps it, Esc clears it) |
 | n / p | List | Jump to the next / previous message that holds the find text |
+| R | List | Ask the last question again (the old answer is dropped) |
+| E | List | Put the last question back in the input box to edit it |
 | Shift + N | List | Start a completely new chat |
 | Shift + S | List | Switch to a different model |
 | Shift + P | List | Open the Settings screen (system prompt, temperature, top P, top K, context) |
@@ -256,6 +262,17 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Ctrl + G | Any | Open or close the console |
 | : | List, Model selection | Open the console |
 | Alt + H | Chat | Show or hide CPU / RAM / GPU percentages in the header |
+
+### Chat history browser (`Ctrl+O`)
+
+| Key | Action |
+| --- | --- |
+| Up / Down (or k / j) | Move through the list |
+| / | Filter the list by name (Enter keeps it, Esc clears it) |
+| r | Rename the marked chat |
+| Del (or d) | Delete the marked chat, with confirmation |
+| Enter | Load the marked chat |
+| Esc | Back to the chat (with a filter set: clear it first) |
 
 ### Model selection screen
 

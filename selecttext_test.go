@@ -45,6 +45,21 @@ func TestSelectTextShowsOneMessage(t *testing.T) {
 		}
 	}
 
+	// On a narrow window the title and the help text wrap to more lines.
+	// The view must shrink to fit, stay inside the window height and still
+	// end every line at its last character.
+	m.width, m.height = 36, 10
+	m.sizeSelectView()
+	v = m.View()
+	if n := strings.Count(v, "\n") + 1; n > m.height {
+		t.Errorf("narrow view takes %d lines, window has %d:\n%s", n, m.height, v)
+	}
+	for _, line := range strings.Split(v, "\n") {
+		if strings.TrimRight(line, " ") != line {
+			t.Errorf("narrow line ends with blanks: %q", line)
+		}
+	}
+
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = next.(model)
 	if m.state != stateChat {

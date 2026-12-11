@@ -112,6 +112,18 @@ func main() {
 	searchIn.Prompt = "┃ "
 	searchIn.Placeholder = "find in the chat"
 	searchIn.CharLimit = 128
+	histFilterIn := textinput.New()
+	histFilterIn.Prompt = "┃ "
+	histFilterIn.Placeholder = "filter chats by name"
+	histFilterIn.CharLimit = 128
+	histRenameIn := textinput.New()
+	histRenameIn.Prompt = "┃ "
+	histRenameIn.Placeholder = "new name (without .json)"
+	histRenameIn.CharLimit = 200
+	snippetIn := textinput.New()
+	snippetIn.Prompt = "┃ "
+	snippetIn.Placeholder = "type a snippet, then Enter"
+	snippetIn.CharLimit = 2000
 	filterIn := textinput.New()
 	filterIn.Prompt = "┃ "
 	filterIn.Placeholder = "type to filter"
@@ -138,6 +150,9 @@ func main() {
 		keyInputs:           kInputs,
 		filterInput:         filterIn,
 		searchInput:         searchIn,
+		historyFilterIn:     histFilterIn,
+		historyRenameIn:     histRenameIn,
+		snippetIn:           snippetIn,
 		expInput:            newExplorerInput(),
 		consoleVP:           cvp,
 		consoleIn:           cin,

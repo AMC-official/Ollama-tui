@@ -291,8 +291,14 @@ func (m *model) finishConsoleChat() {
 
 	if u != nil {
 		m.addUsage(*u)
-	} else {
-		m.addUsage(UsageInfo{Prompt: promptTokens, Completion: completion, TokensPerSec: speed})
+	} else if promptTokens > 0 || completion > 0 {
+		// The server counts go to the run totals only. (addUsage also writes
+		// them on the last AI reply, which is wrong for a :chat answer: it
+		// did not go into the chat.)
+		m.usagePrompt += promptTokens
+		m.usageCompletion += completion
+		m.usageReplies++
+		m.lastUsage = UsageInfo{Prompt: promptTokens, Completion: completion, TokensPerSec: speed}
 	}
 	if m.ccCancel != nil {
 		m.ccCancel()

@@ -352,9 +352,11 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 		renderedText = lipgloss.NewStyle().Width(wrapWidth).Render(msg.Content)
 	}
 	body.WriteString(renderedText)
-	if msg.Role == "AI" && msg.Elapsed != "" {
-		body.WriteString("\n")
-		body.WriteString(lipgloss.NewStyle().Foreground(colorGray).Italic(true).Render("⏱️ " + msg.Elapsed))
+	if msg.Role == "AI" {
+		if meta := replyMetaLine(msg); meta != "" {
+			body.WriteString("\n")
+			body.WriteString(lipgloss.NewStyle().Foreground(colorGray).Italic(true).Render(meta))
+		}
 	}
 
 	bar := lipgloss.NewStyle().Foreground(roleColor).Render("▎")

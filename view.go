@@ -91,6 +91,7 @@ func (m model) chatHelpText() string {
 	if m.focusMode == "list" {
 		pairs := [][2]string{
 			{"w/z/s", "scroll"}, {"↑/↓", "select"}, {"C", "copy"}, {"T", "select text"},
+			{"R", "again"}, {"E", "edit question"},
 			{"/", "find"}, {"n/p", "next/prev match"},
 			{"N", "new"}, {"S", "switch"}, {"P", "settings"},
 			{"J", "save"}, {"B", "branch"}, {"Ctrl+O", "history"},
@@ -109,7 +110,7 @@ func (m model) chatHelpText() string {
 	}
 	pairs := [][2]string{
 		{"Ctrl+F", "attach file"}, {"Alt+Enter", "new line"}, {"Alt+C", "copy last"},
-		{"PgUp/PgDn", "scroll"}, {"Tab", "for list"},
+		{"Ctrl+U", "snippets"}, {"PgUp/PgDn", "scroll"}, {"Tab", "for list"},
 	}
 	if len(m.attachments) > 0 {
 		pairs = append(pairs, [2]string{"Ctrl+L", "manage"})
@@ -145,20 +146,63 @@ func trimTrailing(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// plainWrap wraps text to width with no colours and no markdown, and without
-// trailing blanks.
+// plainWrap wraps text to width with no colours and no markdown. The
+// result still holds trailing blanks, but the text view trims them when
+// it draws (see the stateSelectText branch of View).
 func plainWrap(text string, width int) string {
 	if width < 10 {
 		width = 10
 	}
-	return trimTrailing(lipgloss.NewStyle().Width(width).Render(text))
+	return lipgloss.NewStyle().Width(width).Render(text)
+}
+
+// selectTitle is the first line of the text view: who wrote the message
+// and that a mouse selection copies plain text. It wraps at the window
+// width, like the rest of the view.
+func (m model) selectTitle() string {
+	who := "Message"
+	if i := m.selectMsgIndex; i >= 0 && i < len(m.messages) {
+		switch m.messages[i].Role {
+		case "You":
+			who = "Your message"
+		case "AI":
+			who = "AI answer"
+		case "Tool":
+			who = "Tool result"
+		}
+	}
+	title := aiLabelStyle.Render(who) + " " + grayText("(plain text - select it with your mouse)")
+	if m.width > 0 {
+		title = lipgloss.NewStyle().Width(m.width).Render(title)
+	}
+	return title
+}
+
+// selectHelpText is the help line of the text view. It lives in one place
+// because sizeSelectView needs its line count (it wraps on narrow windows).
+func (m model) selectHelpText() string {
+	return keyHelp([][2]string{
+		{"↑/↓", "line"}, {"PgUp/PgDn", "page"}, {"Home/End", "start/end"}, {"Esc/Enter", "back"},
+	}, m.width)
 }
 
 // sizeSelectView sizes the plain-text view to the whole window and wraps the
 // text again at the new width. It runs when the view opens and on a resize.
+// The height leaves room for the title, one blank line and the help text,
+// however many lines those take now.
 func (m *model) sizeSelectView() {
-	m.selectVP.Width = m.width
-	m.selectVP.Height = m.height - 4 // title, blank, help line, one line spare
+	w := m.width
+	if w < 1 {
+		w = m.selectVP.Width
+	}
+	if w < 1 {
+		w = 80 // before the first window-size message: a sensible default
+	}
+	m.selectVP.Width = w
+	chrome := 1 // the blank line under the title
+	chrome += strings.Count(m.selectTitle(), "\n") + 1
+	chrome += strings.Count(m.selectHelpText(), "\n") + 1
+	m.selectVP.Height = m.height - chrome
 	if m.selectVP.Height < 1 {
 		m.selectVP.Height = 1
 	}
@@ -325,19 +369,43 @@ func (m model) View() string {
 
 	if m.state == stateHistory {
 		var items []string
-		for _, f := range m.historyFiles {
+		for _, f := range m.visibleHistory() {
 			items = append(items, filepath.Base(f))
 		}
-		title := aiLabelStyle.Render("Select a chat history to load") + "\n\n"
-		if len(items) == 0 {
-			title += "No saved histories found.\n"
-		} else {
-			title += m.renderScrollableList(items, m.historyCursor, m.pageInnerHeight()-6)
+		var b strings.Builder
+		b.WriteString(aiLabelStyle.Render("Chat history") + "\n\n")
+		if m.historyTyping {
+			b.WriteString("Filter: " + m.historyFilterIn.View() + "\n\n")
+		} else if m.historyFilter != "" {
+			b.WriteString(grayText("Filter: "+m.historyFilter) + "\n\n")
 		}
-		title += "\n" + keyHelp([][2]string{
-			{"↑/↓", "select"}, {"Enter", "load"}, {"Esc", "cancel"},
-		}, m.pageInnerWidth())
-		return m.clampToWindow(m.pageStyle().Render(title))
+		if m.historyConfirm && len(items) > 0 {
+			c := m.historyCursor
+			if c < 0 || c >= len(items) {
+				c = 0
+			}
+			b.WriteString(lipgloss.NewStyle().Foreground(colorRed).Render(fmt.Sprintf("Delete %s?", items[c])) + " " + keyHelp([][2]string{{"y", "delete"}, {"n/Esc", "cancel"}}, m.pageInnerWidth()) + "\n\n")
+		}
+		if m.historyRename {
+			b.WriteString("Rename to: " + m.historyRenameIn.View() + ".json  " + keyHelp([][2]string{{"Enter", "save"}, {"Esc", "cancel"}}, m.pageInnerWidth()) + "\n\n")
+		}
+		if len(items) == 0 {
+			if len(m.historyFiles) == 0 {
+				b.WriteString("No saved histories found.\n")
+			} else {
+				b.WriteString("(no chat matches the filter)\n")
+			}
+		} else {
+			b.WriteString(m.renderScrollableList(items, m.historyCursor, m.pageInnerHeight()-9))
+		}
+		b.WriteString("\n" + keyHelp([][2]string{
+			{"↑/↓", "select"}, {"/", "filter"}, {"r", "rename"}, {"Del", "delete"},
+			{"Enter", "load"}, {"Esc", "cancel"},
+		}, m.pageInnerWidth()))
+		if sl := m.statusLine(); sl != "" {
+			b.WriteString("\n" + sl)
+		}
+		return m.clampToWindow(m.pageStyle().Render(b.String()))
 	}
 
 	if m.state == stateAPIKeys {
@@ -348,6 +416,9 @@ func (m model) View() string {
 	}
 	if m.state == stateExplorer {
 		return m.explorerScreen()
+	}
+	if m.state == stateSnippets {
+		return m.snippetScreen()
 	}
 	if m.state == stateSelectModel {
 		title := aiLabelStyle.Render("Select a model") + " " + grayText("• "+backendLabel(m.backend))
@@ -411,26 +482,15 @@ func (m model) View() string {
 	if m.state == stateSelectText {
 		// The message alone, in plain text: no markdown, no colours and no
 		// frame. A mouse selection then copies only the text, not a border.
-		who := "Message"
-		if i := m.selectMsgIndex; i >= 0 && i < len(m.messages) {
-			switch m.messages[i].Role {
-			case "You":
-				who = "Your message"
-			case "AI":
-				who = "AI answer"
-			case "Tool":
-				who = "Tool result"
-			}
-		}
+		// The whole screen goes through trimTrailing once, so no drawn line
+		// (title, text or help) carries trailing blanks into a selection.
 		rows := []string{
-			aiLabelStyle.Render(who) + " " + grayText("(plain text - select it with your mouse)"),
+			m.selectTitle(),
 			"",
-			trimTrailing(m.selectVP.View()),
-			keyHelp([][2]string{
-				{"↑/↓", "line"}, {"PgUp/PgDn", "page"}, {"Home/End", "start/end"}, {"Esc/Enter", "back"},
-			}, m.width),
+			m.selectVP.View(),
+			m.selectHelpText(),
 		}
-		return strings.Join(rows, "\n")
+		return trimTrailing(strings.Join(rows, "\n"))
 	}
 
 	// --- CHAT STATE UI ---

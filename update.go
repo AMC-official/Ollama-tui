@@ -65,20 +65,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.filterInput.Width = kw
 		m.searchInput.Width = kw
 		m.expInput.Width = kw
+		m.historyFilterIn.Width = kw
+		m.historyRenameIn.Width = kw
+		m.snippetIn.Width = kw
 		// The description screen sits inside the page frame too.
 		m.expDescVP.Width = m.pageInnerWidth()
 		m.expDescVP.Height = m.pageInnerHeight() - 11
 		if m.expDescVP.Height < 1 {
 			m.expDescVP.Height = 1
 		}
-		// The console sits inside the page frame: size its output area to the
-		// space left inside the frame, not to the whole window. Frame lines:
-		// margin, border, title, blank, rule, output, rule, input, blank, help,
-		// border, margin. The console still scrolls inside its own area.
 		// The text view fills the whole window, with no frame.
 		if m.state == stateSelectText {
 			m.sizeSelectView()
 		}
+		// The console sits inside the page frame: size its output area to the
+		// space left inside the frame, not to the whole window. Frame lines:
+		// margin, border, title, blank, rule, output, rule, input, blank, help,
+		// border, margin. The console still scrolls inside its own area.
 		m.consoleVP.Width = m.pageInnerWidth()
 		innerH := m.pageInnerHeight() - 9 // title, two blanks, two rules, input, help lines
 		if innerH < 1 {

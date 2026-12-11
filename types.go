@@ -192,6 +192,9 @@ type Config struct {
 	// ModelPrefs holds the thinking and tools switches the user picked for
 	// one model, so they come back the same way, and only for that model.
 	ModelPrefs map[string]ModelPref `json:"model_prefs,omitempty"`
+	// Snippets are saved prompts the user inserts with Ctrl+U. They are
+	// not sent automatically; the user edits and sends them as usual.
+	Snippets []string `json:"snippets,omitempty"`
 }
 
 // ModelPref is the saved thinking/tools choice for one model.
@@ -206,6 +209,7 @@ type ChatMessage struct {
 	Thinking   string     `json:"thinking,omitempty"`
 	Context    string     `json:"context,omitempty"`    // text of files attached to this user message
 	Elapsed    string     `json:"elapsed,omitempty"`    // how long an AI reply took (shown under it)
+	Usage      string     `json:"usage,omitempty"`      // tokens of this reply, as reported by the server (shown under it)
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"` // tools the AI asked for in this message
 	ToolName   string     `json:"tool_name,omitempty"`  // for "Tool" messages: which tool produced the result
 	ToolCallID string     `json:"tool_call_id,omitempty"`
@@ -237,6 +241,7 @@ const (
 	stateExiting
 	stateResume     // "continue the chat saved by the last run?"
 	stateSelectText // one message, full screen, in plain text, for copying part of it
+	stateSnippets   // saved prompts: insert one into the input box, or manage the list
 )
 
 // The steps of the "pull a model" screen.

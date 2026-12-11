@@ -305,21 +305,85 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 	}
 
 	if m.state == stateHistory {
+		if m.historyRename {
+			switch msg.String() {
+			case "esc":
+				m.historyRename = false
+				m.historyRenameIn.Blur()
+				return m, nil, true
+			case "enter":
+				return m, m.renameHistoryFile(), true
+			}
+			var cmd tea.Cmd
+			m.historyRenameIn, cmd = m.historyRenameIn.Update(msg)
+			return m, cmd, true
+		}
+		if m.historyTyping {
+			switch msg.String() {
+			case "esc":
+				m.historyTyping = false
+				m.historyFilterIn.Blur()
+				m.historyFilterIn.SetValue("")
+				m.historyFilter = ""
+				m.historyCursor = 0
+			case "enter":
+				m.historyTyping = false
+				m.historyFilterIn.Blur()
+			case "up":
+				m.moveHistoryCursor(-1)
+			case "down":
+				m.moveHistoryCursor(1)
+			default:
+				var cmd tea.Cmd
+				m.historyFilterIn, cmd = m.historyFilterIn.Update(msg)
+				m.historyFilter = m.historyFilterIn.Value()
+				m.historyCursor = 0
+				return m, cmd, true
+			}
+			return m, nil, true
+		}
+		if m.historyConfirm {
+			switch msg.String() {
+			case "y", "Y":
+				return m, m.deleteHistoryFile(), true
+			case "n", "N", "esc":
+				m.historyConfirm = false
+			}
+			return m, nil, true
+		}
 		switch msg.String() {
 		case "esc":
+			if m.historyFilter != "" {
+				m.historyFilter = ""
+				m.historyFilterIn.SetValue("")
+				m.historyCursor = 0
+				break
+			}
 			m.state = stateChat
 			m.focusMode = "list"
 		case "up", "k":
-			if m.historyCursor > 0 {
-				m.historyCursor--
-			}
+			m.moveHistoryCursor(-1)
 		case "down", "j":
-			if m.historyCursor < len(m.historyFiles)-1 {
-				m.historyCursor++
+			m.moveHistoryCursor(1)
+		case "/":
+			m.historyTyping = true
+			m.historyFilterIn.SetValue(m.historyFilter)
+			m.historyFilterIn.Focus()
+		case "r":
+			if vis := m.visibleHistory(); len(vis) > 0 {
+				m.historyRename = true
+				name := filepath.Base(vis[m.historyCursor])
+				name = strings.TrimSuffix(name, filepath.Ext(name))
+				m.historyRenameIn.SetValue(name)
+				m.historyRenameIn.Focus()
+			}
+		case "delete", "d":
+			if len(m.visibleHistory()) > 0 {
+				m.historyConfirm = true
 			}
 		case "enter":
-			if len(m.historyFiles) > 0 {
-				data, err := os.ReadFile(m.historyFiles[m.historyCursor])
+			if vis := m.visibleHistory(); len(vis) > 0 {
+				data, err := os.ReadFile(vis[m.historyCursor])
 				// Decode into a fresh slice: reusing m.messages kept its old backing
 				// array, so fields a saved chat does not have (thinking, context)
 				// leaked in from the chat that was open before.
@@ -351,6 +415,10 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 		return m, tea.Batch(cmds...), true
 	}
 
+	if m.state == stateSnippets {
+		next, cmd := m.updateSnippetsKey(msg)
+		return next, cmd, true
+	}
 	if m.state == stateAPIKeys {
 		switch msg.String() {
 		case "esc":

@@ -154,6 +154,16 @@ type model struct {
 	cpuPrev          cpuTimes
 	historyFiles     []string
 	historyCursor    int
+	historyFilter    string          // text that filters the history list ("" = all files)
+	historyFilterIn  textinput.Model // the history filter box
+	historyTyping    bool            // typing in the history filter right now?
+	historyRename    bool            // renaming the marked chat right now?
+	historyConfirm   bool            // delete the marked chat? waiting for y/n
+	historyRenameIn  textinput.Model // the rename box (holds the file name without .json)
+	snippetCursor    int             // marked snippet in the snippet list
+	snippetTyping    bool            // typing a new snippet right now?
+	snippetConfirm   bool            // delete the marked snippet? waiting for y/n
+	snippetIn        textinput.Model // the snippet text box
 	width            int
 	height           int
 

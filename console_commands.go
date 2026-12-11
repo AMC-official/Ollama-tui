@@ -107,8 +107,15 @@ func chatMarkdown(msgs []ChatMessage, modelName, backend string) string {
 			if len(msg.ToolCalls) > 0 {
 				b.WriteString("*Tool calls: " + describeCalls(msg.ToolCalls) + "*\n\n")
 			}
+			meta := []string{}
 			if msg.Elapsed != "" {
-				b.WriteString("*Reply took " + msg.Elapsed + "*\n\n")
+				meta = append(meta, "Reply took "+msg.Elapsed)
+			}
+			if s := usageText(msg); s != "" {
+				meta = append(meta, s)
+			}
+			if len(meta) > 0 {
+				b.WriteString("*" + strings.Join(meta, " • ") + "*\n\n")
 			}
 		case "Tool":
 			b.WriteString("### Tool result: " + msg.ToolName + "\n\n~~~~text\n" + strings.TrimRight(msg.Content, "\n") + "\n~~~~\n\n")
