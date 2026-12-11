@@ -105,7 +105,11 @@ func (m *model) jumpToHit() {
 	if m.searchPos < 0 || m.searchPos >= len(m.searchHits) {
 		return
 	}
-	m.selectedMsg = m.searchHits[m.searchPos]
+	i := m.searchHits[m.searchPos]
+	if i < 0 || i >= len(m.messages) {
+		return // the chat changed since the find
+	}
+	m.selectedMsg = i
 	m.autoScroll = m.selectedMsg == len(m.messages)-1
 	m.snappedMsg = -1 // let updateViewport scroll to the new message
 	m.updateViewport()
@@ -124,6 +128,13 @@ func (m *model) stepHit(d int) {
 	m.jumpToHit()
 }
 
+// showSearchStatus puts the find result on the status line for a moment.
+func (m *model) showSearchStatus(d time.Duration) tea.Cmd {
+	m.statusMsg = m.searchStatus()
+	m.statusIsError = len(m.searchHits) == 0
+	return clearStatusCmd(d)
+}
+
 // searchStatus is the short line under the help: how many hits, which one.
 // It is empty when no find is active.
 func (m model) searchStatus() string {
@@ -131,7 +142,7 @@ func (m model) searchStatus() string {
 		return ""
 	}
 	if len(m.searchHits) == 0 {
-		return "No message holds \"" + m.searchTerm + "\"."
+		return "No matches for \"" + m.searchTerm + "\"."
 	}
 	return fmt.Sprintf("Match %d of %d for \"%s\"", m.searchPos+1, len(m.searchHits), m.searchTerm)
 }
@@ -311,7 +322,7 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 			if m.autoScroll {
 				m.missedNew = false
 			}
-			m.snappedMsg = -1 // the user moved the view, not the selection
+			// The selection stays put, so the next redraw keeps the view here.
 			return m, nil
 		}
 
@@ -417,9 +428,7 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 					return m, nil
 				case "enter":
 					m.endSearch(true)
-					m.statusMsg = m.searchStatus()
-					m.statusIsError = len(m.searchHits) == 0
-					cmds = append(cmds, clearStatusCmd(5*time.Second))
+					cmds = append(cmds, m.showSearchStatus(5*time.Second))
 					return m, tea.Batch(cmds...)
 				case "up":
 					m.stepHit(-1)
@@ -438,17 +447,13 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 			case "/":
 				m.openSearch()
 				return m, nil
-			case "n":
-				m.stepHit(1)
-				m.statusMsg = m.searchStatus()
-				m.statusIsError = len(m.searchHits) == 0
-				cmds = append(cmds, clearStatusCmd(3*time.Second))
-				return m, tea.Batch(cmds...)
-			case "p":
-				m.stepHit(-1)
-				m.statusMsg = m.searchStatus()
-				m.statusIsError = len(m.searchHits) == 0
-				cmds = append(cmds, clearStatusCmd(3*time.Second))
+			case "n", "p":
+				d := 1
+				if msg.String() == "p" {
+					d = -1
+				}
+				m.stepHit(d)
+				cmds = append(cmds, m.showSearchStatus(3*time.Second))
 				return m, tea.Batch(cmds...)
 			case "up", "k":
 				if m.selectedMsg > 0 {

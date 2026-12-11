@@ -29,8 +29,20 @@ func TestSelectTextShowsOneMessage(t *testing.T) {
 	if !strings.Contains(m.selectText, "**bold** answer with `code`") {
 		t.Errorf("the text must be plain, not rendered: %q", m.selectText)
 	}
-	if v := m.View(); !strings.Contains(v, "AI answer") {
+	v := m.View()
+	if !strings.Contains(v, "AI answer") {
 		t.Errorf("the view should name the message:\n%s", v)
+	}
+	// A mouse selection must copy text only: no frame, no trailing blanks.
+	for _, r := range []string{"│", "╭", "╮", "╰", "╯", "─"} {
+		if strings.Contains(v, r) {
+			t.Errorf("the view draws a frame (%q), a selection would copy it:\n%s", r, v)
+		}
+	}
+	for _, line := range strings.Split(v, "\n") {
+		if strings.TrimRight(line, " ") != line {
+			t.Errorf("line ends with blanks, a selection would copy them: %q", line)
+		}
 	}
 
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})

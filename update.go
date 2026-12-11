@@ -75,14 +75,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// space left inside the frame, not to the whole window. Frame lines:
 		// margin, border, title, blank, rule, output, rule, input, blank, help,
 		// border, margin. The console still scrolls inside its own area.
-		// The text view shows one message inside the page frame.
-		m.selectVP.Width = m.pageInnerWidth()
-		m.selectVP.Height = m.pageInnerHeight() - 5
-		if m.selectVP.Height < 1 {
-			m.selectVP.Height = 1
-		}
+		// The text view fills the whole window, with no frame.
 		if m.state == stateSelectText {
-			m.selectVP.SetContent(plainWrap(m.selectText, m.selectVP.Width-2))
+			m.sizeSelectView()
 		}
 		m.consoleVP.Width = m.pageInnerWidth()
 		innerH := m.pageInnerHeight() - 9 // title, two blanks, two rules, input, help lines

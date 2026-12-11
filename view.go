@@ -134,12 +134,35 @@ func (m model) chatHelpLines() int {
 	return strings.Count(m.chatHelpText(), "\n") + 1
 }
 
-// plainWrap wraps text to width with no colours and no markdown.
+// trimTrailing removes the blanks at the end of every line, so a mouse
+// selection does not copy empty space. The viewport pads its lines to its
+// width, and the text was padded when it was wrapped.
+func trimTrailing(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// plainWrap wraps text to width with no colours and no markdown, and without
+// trailing blanks.
 func plainWrap(text string, width int) string {
 	if width < 10 {
 		width = 10
 	}
-	return lipgloss.NewStyle().Width(width).Render(text)
+	return trimTrailing(lipgloss.NewStyle().Width(width).Render(text))
+}
+
+// sizeSelectView sizes the plain-text view to the whole window and wraps the
+// text again at the new width. It runs when the view opens and on a resize.
+func (m *model) sizeSelectView() {
+	m.selectVP.Width = m.width
+	m.selectVP.Height = m.height - 4 // title, blank, help line, one line spare
+	if m.selectVP.Height < 1 {
+		m.selectVP.Height = 1
+	}
+	m.selectVP.SetContent(plainWrap(m.selectText, m.selectVP.Width))
 }
 
 // openSelectText shows one message alone in plain text, so the terminal's own
@@ -158,7 +181,7 @@ func (m *model) openSelectText(i int) {
 	}
 	m.selectMsgIndex = i
 	m.selectText = text
-	m.selectVP.SetContent(plainWrap(text, m.selectVP.Width-2))
+	m.sizeSelectView()
 	m.selectVP.GotoTop()
 	m.state = stateSelectText
 }
@@ -386,7 +409,8 @@ func (m model) View() string {
 	}
 
 	if m.state == stateSelectText {
-		// The message alone, in plain text: no markdown, no colours.
+		// The message alone, in plain text: no markdown, no colours and no
+		// frame. A mouse selection then copies only the text, not a border.
 		who := "Message"
 		if i := m.selectMsgIndex; i >= 0 && i < len(m.messages) {
 			switch m.messages[i].Role {
@@ -401,13 +425,12 @@ func (m model) View() string {
 		rows := []string{
 			aiLabelStyle.Render(who) + " " + grayText("(plain text - select it with your mouse)"),
 			"",
-			m.selectVP.View(),
-			"",
+			trimTrailing(m.selectVP.View()),
 			keyHelp([][2]string{
 				{"↑/↓", "line"}, {"PgUp/PgDn", "page"}, {"Home/End", "start/end"}, {"Esc/Enter", "back"},
-			}, m.pageInnerWidth()),
+			}, m.width),
 		}
-		return m.clampToWindow(m.pageStyle().Render(lipgloss.JoinVertical(lipgloss.Left, rows...)))
+		return strings.Join(rows, "\n")
 	}
 
 	// --- CHAT STATE UI ---

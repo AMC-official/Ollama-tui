@@ -7,6 +7,29 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// In List Mode the marked message must not pull the view back down after a
+// page up: the user pages, a chunk arrives, and the view stays where it was.
+func TestListModePageUpStaysPut(t *testing.T) {
+	m := screenFitModel(80, 24)
+	m.state = stateChat
+	m.focusMode = "list"
+	m.autoScroll = true
+	for i := 0; i < 40; i++ {
+		m.messages = append(m.messages, ChatMessage{Role: "You", Content: fmt.Sprintf("message %d", i)})
+	}
+	m.selectedMsg = len(m.messages) - 1
+	m.updateViewport()
+
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m = next.(model)
+	offset := m.viewport.YOffset
+	m.messages = append(m.messages, ChatMessage{Role: "AI", Content: "a new answer"})
+	m.updateViewport()
+	if m.viewport.YOffset != offset {
+		t.Errorf("the marked message pulled the view down: %d -> %d", offset, m.viewport.YOffset)
+	}
+}
+
 // PgUp stops the view from following the reply, new text does not pull it
 // down, and PgDn back to the bottom follows again.
 func TestScrolledChatKeepsPlace(t *testing.T) {

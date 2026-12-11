@@ -95,7 +95,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Clipboard Integration:** Copy selected AI responses directly to your system clipboard, or press `Alt+C` in chat to copy the newest answer at once.
 * **Scroll the chat:** `PgUp` and `PgDn` page through older messages. While you read, new text does not pull the view down, and a `↓ New messages` line shows that it arrived. At the bottom the view follows the reply again.
 * **Find in the chat:** in List Mode, press `/`, type a word and press `Enter`. `n` and `p` jump to the next and previous message that holds it, and `Esc` clears the find.
-* **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown, so your terminal's own mouse selection copies just the part you want. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
+* **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown and no frame, so your terminal's own mouse selection copies just the text, without border characters or trailing blanks. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
 
 ### 🛠️ Tools
 
@@ -235,7 +235,7 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Alt + Enter / Ctrl + J | Chat | Insert a new line in your message (Shift + Enter too, in terminals that report it) |
 | Alt + S | Any | Cancel the AI mid-generation |
 | Alt + C | Chat | Copy the newest AI answer to the clipboard |
-| PgUp / PgDn | Any | Scroll through older messages (the view follows new text again at the bottom) |
+| PgUp / PgDn | Chat | Scroll through older messages (the view follows new text again at the bottom) |
 | Alt + T | Chat | Toggle the display of the model's thinking process |
 | Ctrl + T | Any | Toggle Thinking mode (if supported by the model; off by default) |
 | Ctrl + Y | Any | Toggle Tooling mode (if supported by the model; off by default) |
