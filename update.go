@@ -492,6 +492,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.finishConsoleChat()
 		}
 
+	case compactDoneMsg:
+		if msg.err != "" {
+			m.statusMsg = "Compact failed: " + msg.err
+			m.statusIsError = true
+			if m.console {
+				m.consolePrint("✗ Compact failed: " + msg.err)
+			}
+		} else {
+			m.applyCompact(msg.summary, msg.keep)
+			m.statusMsg = fmt.Sprintf("Compacted %d messages into one summary.", msg.count)
+			m.statusIsError = false
+			if m.console {
+				m.consolePrint(fmt.Sprintf("✓ Compacted %d messages into one summary.", msg.count))
+			}
+		}
+		cmds = append(cmds, clearStatusCmd(5*time.Second))
+
 	case imageReadyMsg, imageFallbackMsg, imageDoneMsg:
 		cmds = append(cmds, m.onImageMsg(msg))
 
@@ -541,6 +558,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Print how long the reply took under it.
 				m.messages[last].Elapsed = formatDuration(time.Since(m.genStart))
 			}
+			// A nearly full context window is the moment to offer a summary.
+			// It is said once per chat, and nothing happens by itself.
+			if !m.compactHinted && m.contextPercent() >= compactHintPercent && len(m.messages) > compactKeepDefault+2 {
+				m.compactHinted = true
+				m.messages = append(m.messages, ChatMessage{Role: "System", Content: fmt.Sprintf(
+					"Context %d%% full: :compact sums up the older part of this chat.", int(m.contextPercent()))})
+			}
 			// Keep the chat on disk, so a crash or a closed terminal cannot
 			// lose it. The next run offers it back.
 			m.saveSession()
@@ -564,6 +588,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case tea.KeyMsg:
+		// Ctrl+C keeps its own meaning on the approval screen (never write),
+		// so it goes to the exit question like everywhere else.
+		if m.state == stateApproveWrite && msg.String() != "ctrl+c" {
+			return m.updateApproveKey(msg)
+		}
 		next, keyCmd, handled := m.updateKeyA(msg, cmds)
 		if handled {
 			return next, keyCmd

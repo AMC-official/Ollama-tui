@@ -305,7 +305,7 @@ func (m *model) updateViewport() {
 // isNoteMsg tells the small grey one-line entries (loaded model, attachments,
 // errors, tool calls and results) from real chat messages.
 func isNoteMsg(msg ChatMessage) bool {
-	return msg.Role == "System" || msg.Role == "Tool" ||
+	return msg.Role == "System" || msg.Role == "Tool" || msg.Role == "Summary" ||
 		(msg.Role == "AI" && strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) > 0)
 }
 
@@ -324,6 +324,8 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 		noteLabel, noteText = "•", msg.Content
 	case msg.Role == "Tool":
 		noteLabel, noteText = "🔧", shorten(msg.ToolName+" → "+msg.Content, 300)
+	case msg.Role == "Summary":
+		noteLabel, noteText = "Σ", msg.Content
 	case isNoteMsg(msg):
 		noteLabel, noteText = "🔧", "calling "+describeCalls(msg.ToolCalls)
 	}

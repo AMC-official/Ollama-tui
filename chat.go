@@ -72,6 +72,8 @@ func (m *model) addUsage(u UsageInfo) {
 		}
 		m.messages[last].Usage = formatUsageLine(p, c, tps)
 	}
+	// Counted, so the budget can now be checked against the new total.
+	m.checkBudget()
 }
 
 // formatUsageLine is the stored form of a reply's token counts: "p c tps".

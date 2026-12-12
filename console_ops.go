@@ -299,6 +299,7 @@ func (m *model) finishConsoleChat() {
 		m.usageCompletion += completion
 		m.usageReplies++
 		m.lastUsage = UsageInfo{Prompt: promptTokens, Completion: completion, TokensPerSec: speed}
+		m.checkBudget()
 	}
 	if m.ccCancel != nil {
 		m.ccCancel()

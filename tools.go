@@ -53,10 +53,20 @@ var toolSpecs = []toolSpec{
 	},
 }
 
+// activeToolSpecs is every tool the model may use right now. The write tools
+// are only there when the user turned them on with :writes on.
+func activeToolSpecs() []toolSpec {
+	if writeToolsOn() {
+		return append(append([]toolSpec(nil), toolSpecs...), writeSpecs...)
+	}
+	return toolSpecs
+}
+
 // toolDefs describes every tool to the model.
 func toolDefs() []ToolDef {
-	defs := make([]ToolDef, 0, len(toolSpecs))
-	for _, t := range toolSpecs {
+	specs := activeToolSpecs()
+	defs := make([]ToolDef, 0, len(specs))
+	for _, t := range specs {
 		required := t.required
 		if required == nil {
 			required = []string{}
@@ -83,7 +93,7 @@ func runTool(name string, args map[string]interface{}) string {
 	// Models sometimes send "Calculate", " calculate" or "functions.calculate".
 	name = strings.ToLower(strings.TrimSpace(name))
 	name = strings.TrimPrefix(name, "functions.")
-	for _, t := range toolSpecs {
+	for _, t := range activeToolSpecs() {
 		if t.name == name {
 			out, err := t.run(args)
 			if err != nil {

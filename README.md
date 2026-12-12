@@ -90,7 +90,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Generation Timer:** A live "waiting for the model" counter while a model loads, and the total time shown under every reply.
 * **Thinking Viewer:** Press `Alt+T` to see the model's chain-of-thought (gray italic text) before the final response.
 * **Branching:** Go back in time, pick a past message, and branch the conversation like ChatGPT.
-* **Chat History:** Save your chats to `.json` files and load them back up anytime. In the history browser (`Ctrl+O`), `/` filters by name, `r` renames the marked chat, and `Del` deletes it after a question.
+* **Chat History:** Save your chats to `.json` files and load them back up anytime. `Shift+J` names the file after your first question, so you can tell the chats apart. In the history browser (`Ctrl+O`), `/` filters by name, `s` searches inside the chats and opens a chat at the matching message, `r` renames the marked chat, and `Del` deletes it after a question. A deleted chat goes to a trash folder, so `u` brings it back.
 * **Auto-save and resume:** The app keeps the open chat in a file after every reply (and when you stop one). The next time you pick the same model it asks "Continue the last chat?": `y` loads it, `n` starts fresh. A crash or a closed terminal no longer loses the talk.
 * **Vim-Style Navigation:** Use `Tab` to toggle between typing and "List Mode" to scroll and select messages.
 * **Clipboard Integration:** Copy selected AI responses directly to your system clipboard, or press `Alt+C` in chat to copy the newest answer at once.
@@ -99,7 +99,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown and no frame, so your terminal's own mouse selection copies just the text, without border characters or trailing blanks. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
 * **Regenerate and edit:** in List Mode, `R` asks your last question again (the old answer is dropped), and `E` puts your last question back in the input box so you can change it and send it again.
 * **Tokens under each reply:** every answer shows how long it took and, when the server reports them, how many tokens went in and out and the speed in tokens per second.
-* **Saved snippets:** `Ctrl+U` opens your saved prompts. `Enter` puts the marked one in the input box (it is not sent for you), `n` saves a new one, and `Del` deletes one after a question. Snippets live in your config file.
+* **Saved snippets:** `Ctrl+U` opens your saved prompts. `Enter` puts the marked one in the input box (it is not sent for you), `n` saves a new one, `Del` deletes one after a question, and `u` brings back the one you deleted last. Snippets live in your config file.
 
 ### 🛠️ Tools
 
@@ -114,6 +114,18 @@ When the model supports tool calling, the AI can use these tools. They are **off
 
 File tools never show hidden files or folders (like `.env` or `.ssh`), refuse paths outside the start folder (also through symlinks), and reject binary files. Each answer may use up to 5 rounds of tool calls.
 
+#### ✍️ File changes (experimental)
+
+These tools change files, so they are **off by default**. Turn them on in the console with `:writes on`.
+
+| Tool | What it does |
+| --- | --- |
+| `write_file` | Creates a text file, or replaces the whole text of one. Missing folders on the way are made |
+| `edit_file` | Replaces one exact piece of text in a file with another |
+| `make_dir` | Creates a folder, with any missing parent folders |
+
+They stay in the folder you started Ollama-TUI in, refuse hidden files and folders and symlinks, and never write more than 1 MB at a time. Every answer that asks for a change **stops first**: the app lists the files and the change (lines marked `-` in red and `+` in green) and waits. A long change scrolls with `↑/↓`, `PgUp/PgDn`, `Home/End` (or `j/k`, `g/G`), so nothing is cut off on a small window. `y` allows it, `n` or `Esc` refuses, and the model is told that it was refused. Nothing is written without your `y`.
+
 ### 📎 Attachments
 
 * **Text Attachment Support:** Attach files by entering their path, including text-based PDFs (not scanned images), `.txt`, `.docx`, `.odt`, and `.abw` documents and script files such as `.py` or `.sh`.
@@ -125,6 +137,7 @@ File tools never show hidden files or folders (like `.env` or `.ssh`), refuse pa
 ### 🎛️ Customization
 
 * **Settings Screen:** Configure the system prompt, temperature, top P, top K and context tokens in one place (`Shift+P` in List Mode). Blank fields use the model's own defaults.
+* **Compacting a long chat:** when the context window gets full (85%), a note says so once. `:compact` then asks the model to sum up the older part of the talk, keeps the last messages and puts the summary in their place, so the talk goes on without the window filling up. Nothing is compacted without your word.
 * **Header with context bar:** Shows the model, the server, capability badges and how full the context window is (green, then yellow, then red). It shrinks to one line on small screens like phones.
 * **Coloured messages:** `You` and `AI` labels in their own colours, with spacing between messages.
 
@@ -202,7 +215,7 @@ Prebuilt binaries for Linux, macOS, FreeBSD, OpenBSD, NetBSD and Windows are att
 
 > **Privacy:** With a cloud backend, your messages (and attached files and images) are sent to the provider you chose. Saved keys are stored as plain text in your config file (`~/.config/ollama-tui/config.json` on Linux), which only your user can read. Using the environment variables avoids storing a key at all.
 >
-> **Cost:** OpenAI and most OpenRouter models are paid. OpenRouter's `:free` models are free but rate limited. Ollama-TUI does not track spending.
+> **Cost:** OpenAI and most OpenRouter models are paid. OpenRouter's `:free` models are free but rate limited. Ollama-TUI has no price list, so you give your prices once with `:price <in> <out>` (dollars per million tokens). After that, `:cost` shows what this run cost, and `:budget 2` adds one note when the estimate passes $2. The numbers are estimates from your prices, not a bill.
 
 ## 🌐 Connecting to a Remote Ollama Server
 
@@ -224,6 +237,24 @@ ollama-tui --host http://192.168.1.50:11434
 
 ---
 
+## 🔌 Scripts and pipes
+
+Ollama-TUI can answer one question and exit, with no full screen. Use it inside a script, a git hook or a Makefile.
+
+```bash
+ollama-tui --once --model qwen3 --prompt "give me three names for a cat"
+echo "explain this error: permission denied" | ollama-tui --once --model llama3.2
+cat notes.txt | ollama-tui --prompt "summarise this in one line" --model gemma3
+```
+
+* `--prompt "..."` asks one question. `--once` does the same, and also takes the question from stdin when text is piped in.
+* `--model NAME` picks the model. Without it, the app uses the last model you picked for that backend.
+* `--backend ollama|openrouter|openai` picks the backend for this run.
+* The answer goes to stdout. Thinking text, the token summary and errors go to stderr, so `> file.txt` and `| less` keep only the reply.
+* The exit code is 0 for an answer, 1 for a failure, 2 for a bad call.
+* A one-shot run sends no tools at all, so it cannot change a file, also when `:writes on` is set for your chats.
+* A local Ollama server that this run started is stopped again before the app exits.
+
 ## ⌨️ Keybindings
 
 Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List Mode (navigating).
@@ -239,7 +270,7 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Alt + Enter / Ctrl + J | Chat | Insert a new line in your message (Shift + Enter too, in terminals that report it) |
 | Alt + S | Any | Cancel the AI mid-generation |
 | Alt + C | Chat | Copy the newest AI answer to the clipboard |
-| Ctrl + U | Chat | Open saved snippets (Enter inserts one, `n` adds one, `Del` deletes one) |
+| Ctrl + U | Chat | Open saved snippets (Enter inserts one, `n` adds one, `Del` deletes one, `u` undoes) |
 | PgUp / PgDn | Chat | Scroll through older messages (the view follows new text again at the bottom) |
 | Alt + T | Chat | Toggle the display of the model's thinking process |
 | Ctrl + T | Any | Toggle Thinking mode (if supported by the model; off by default) |
@@ -250,12 +281,12 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Shift + T | List | Show the selected message alone in plain text, to select part of it (arrows, PgUp/PgDn, Home/End; Esc or Enter goes back) |
 | / | List | Find text in the chat (Enter keeps it, Esc clears it) |
 | n / p | List | Jump to the next / previous message that holds the find text |
-| Shift + R | List | Ask the last question again (the old answer is dropped) |
-| Shift + E | List | Put the last question back in the input box to edit it |
+| R | List | Ask the last question again (the old answer is dropped) |
+| E | List | Put the last question back in the input box to edit it |
 | Shift + N | List | Start a completely new chat |
 | Shift + S | List | Switch to a different model |
 | Shift + P | List | Open the Settings screen (system prompt, temperature, top P, top K, context) |
-| Shift + J | List | Save current chat to `.json` |
+| Shift + J | List | Save current chat to `.json` (named after the first question, with the date in front; `r` in the history browser renames it) |
 | Shift + B | List | Branch the chat from the selected message |
 | Ctrl + O | List | Open the Chat History browser |
 | Shift + V | List, Attachment Manager | View the selected image (or the newest one of the chat) |
@@ -270,8 +301,10 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | --- | --- |
 | Up / Down (or k / j) | Move through the list |
 | / | Filter the list by name (Enter keeps it, Esc clears it) |
+| s | Search inside the saved chats: type a word, and the list shows the chats that hold it, with the line. Enter opens the chat at that message (Esc goes back to the full list) |
 | r | Rename the marked chat |
-| Del (or d) | Delete the marked chat, with confirmation |
+| Del (or d) | Delete the marked chat, with confirmation (it goes to the trash) |
+| u | Bring back the chat you deleted last |
 | Enter | Load the marked chat |
 | Esc | Back to the chat (with a filter set: clear it first) |
 
@@ -320,6 +353,10 @@ Type a command and press Enter (the leading `:` is optional, `Up`/`Down` recall 
 | `:chat` | Without a prompt: the **whole chat as the model receives it** (system prompt, every message, attached file text, tool calls and results), each message with its size in tokens and the text coloured token by token, plus the total and the biggest consumers |
 | `:dump [full]` | Same as `:chat` without a prompt. Long messages are cut after 40 lines; `:dump full` shows everything |
 | `:ctx` | Only the sizes: what fills the context window, message by message |
+| `:compact [keep]` | Sum up the older part of the chat and keep the last messages (6 by default). The summary is shown as a note and sent in place of the old messages, so the chat fits the window again |
+| `:cost` | Tokens of this run and what they cost at your prices |
+| `:price [in out]` | Show or set your prices, in dollars per million tokens (`:price 3 15`, or `:price clear`). They are saved with your settings |
+| `:budget [amount]` | Show or set a cost warning for this run (`:budget 2`, or `:budget clear`). A note is added once when the estimate passes it |
 | `:colors [on\|off]` | Turn the yellow/green token colours on or off |
 | `:tokens` | Token usage of this run (as reported by the server), speed of the last reply and the context window |
 | `:top` | CPU, RAM, swap and GPU usage right now, with bars (CPU, RAM and swap on Linux and FreeBSD; GPU through `nvidia-smi` for NVIDIA or sysfs for AMD) |
@@ -330,6 +367,7 @@ Type a command and press Enter (the leading `:` is optional, `Up`/`Down` recall 
 | `:set [key value]` | Show or change `temp`, `top_p`, `top_k` or `ctx` (`default` clears one). Saved like the Settings screen, with the same limits |
 | `:system [text]` | Show, set or clear (`:system clear`) the system prompt |
 | `:limits [on\|off]` | Size caps for attachments, files read by tools and calculator expressions. On by default; `:limits off` turns them off for this run, `:limits on` turns them back on, `:limits` alone shows the state |
+| `:writes [on\|off]` | Experimental: let the model create and edit files and folders in the start folder. Off by default; every change waits for a `y`. `:writes` alone shows the state |
 | `:models [text]` | List the models, optionally only those containing `text` |
 | `:show [model]` | Details about a model: family, size, quantization, context length, capabilities |
 | `:ps` | Models currently loaded in memory (Ollama) |
@@ -340,6 +378,7 @@ Type a command and press Enter (the leading `:` is optional, `Up`/`Down` recall 
 | `:kill` | Stop the Ollama server, if Ollama-TUI started it |
 | `:save [name]` | Save this console log as a `.json` file |
 | `:logs` | Show where chats and console logs are saved, and the latest files |
+| `:trash [restore\|empty]` | Deleted chats: list them, put one back (`restore`, a part of the name is enough) or empty the folder for good (`empty`) |
 | `:clear` | Clear the console |
 | `:exit` | Close the console |
 
@@ -370,6 +409,7 @@ Press **`Alt+H`** in Chat Mode to show or hide the CPU, RAM, swap (only when it 
 
 * **Settings and keys:** `config.json` in your user config folder (`~/.config/ollama-tui/` on Linux).
 * **Saved chats:** `~/.local/share/ollama-tui/chats/` (chats saved by older versions are moved there automatically).
+* **Deleted chats:** `~/.local/share/ollama-tui/trash/`. `u` in the history browser puts the newest one back; `:trash empty` removes them for good.
 * **Saved console logs:** `~/.local/share/ollama-tui/console/`, as `.json` files with the log lines, the model and the token totals.
 * **The open chat:** `~/.local/share/ollama-tui/session.json`, written after every reply so the next run can offer it back.
 

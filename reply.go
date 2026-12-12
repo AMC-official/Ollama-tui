@@ -58,11 +58,22 @@ func (m *model) beginReply(images []string, fresh, withTools bool) tea.Cmd {
 }
 
 // runPendingTools runs the tools the model asked for, adds their results to
-// the chat, and starts the model's follow-up answer.
+// the chat, and starts the model's follow-up answer. A call that changes a
+// file stops at the approval screen instead.
 func (m *model) runPendingTools() tea.Cmd {
 	calls := m.pendingCalls
 	m.pendingCalls = nil
+	if !m.writeApproved && callsNeedApproval(calls) {
+		m.approveCalls = calls
+		m.approveScroll = 0
+		m.state = stateApproveWrite
+		return nil
+	}
+	return m.executeToolCalls(calls)
+}
 
+// executeToolCalls runs the calls and starts the follow-up answer.
+func (m *model) executeToolCalls(calls []ToolCall) tea.Cmd {
 	if last := len(m.messages) - 1; last >= 0 && m.messages[last].Role == "AI" {
 		m.messages[last].ToolCalls = calls
 	}
@@ -74,8 +85,30 @@ func (m *model) runPendingTools() tea.Cmd {
 			Content:    runTool(c.Function.Name, c.Function.Arguments),
 		})
 	}
+	m.writeApproved = false
+	return m.afterToolCalls()
+}
 
-	// After a few rounds the model gets no tools any more, so it has to answer.
+// refuseToolCalls tells the model that the user said no, and lets it answer.
+func (m *model) refuseToolCalls(calls []ToolCall) tea.Cmd {
+	if last := len(m.messages) - 1; last >= 0 && m.messages[last].Role == "AI" {
+		m.messages[last].ToolCalls = calls
+	}
+	for _, c := range calls {
+		m.messages = append(m.messages, ChatMessage{
+			Role:       "Tool",
+			ToolName:   c.Function.Name,
+			ToolCallID: c.ID,
+			Content:    "The user refused this change. Do not try it again; ask what to do instead.",
+		})
+	}
+	m.writeApproved = false
+	return m.afterToolCalls()
+}
+
+// afterToolCalls starts the model's answer to the tool results. After a few
+// rounds the model gets no tools any more, so it has to answer.
+func (m *model) afterToolCalls() tea.Cmd {
 	withTools := m.toolRounds < maxToolRounds
 	m.toolRounds++
 	return m.beginReply(nil, false, withTools)

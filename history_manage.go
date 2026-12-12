@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -40,7 +41,8 @@ func (m *model) moveHistoryCursor(d int) {
 	}
 }
 
-// deleteHistoryFile deletes the marked saved chat and reloads the list.
+// deleteHistoryFile moves the marked saved chat to the trash and reloads the
+// list. The chat is not destroyed: `u` brings it back.
 func (m *model) deleteHistoryFile() tea.Cmd {
 	m.historyConfirm = false
 	vis := m.visibleHistory()
@@ -49,15 +51,96 @@ func (m *model) deleteHistoryFile() tea.Cmd {
 	}
 	path := vis[m.historyCursor]
 	name := filepath.Base(path)
-	if err := os.Remove(path); err != nil {
+	if _, err := moveToTrash(path); err != nil {
 		m.statusMsg = "Delete failed: " + err.Error()
 		m.statusIsError = true
 		return clearStatusCmd(5 * time.Second)
 	}
 	m.historyFiles = loadHistoryFileList()
 	m.clampHistoryCursor()
-	m.statusMsg = "Deleted " + name
+	m.statusMsg = "Deleted " + name + " (press u to undo)"
 	m.statusIsError = false
+	return clearStatusCmd(5 * time.Second)
+}
+
+// restoreNewestHistory brings back the chat that was deleted last and marks it
+// in the list.
+func (m *model) restoreNewestHistory() tea.Cmd {
+	items := trashItems()
+	if len(items) == 0 {
+		m.statusMsg = "Nothing to undo: the trash is empty."
+		m.statusIsError = true
+		return clearStatusCmd(5 * time.Second)
+	}
+	path, err := restoreTrash(items[0])
+	if err != nil {
+		m.statusMsg = "Restore failed: " + err.Error()
+		m.statusIsError = true
+		return clearStatusCmd(5 * time.Second)
+	}
+	m.historyFiles = loadHistoryFileList()
+	m.markHistoryFile(path)
+	m.statusMsg = "Restored " + filepath.Base(path)
+	m.statusIsError = false
+	return clearStatusCmd(5 * time.Second)
+}
+
+// loadHistory opens a saved chat into the chat screen. The messages are
+// decoded into a fresh slice: reusing m.messages kept its old backing array,
+// so fields a saved chat does not have (thinking, context) leaked in from the
+// chat that was open before.
+func (m *model) loadHistory(path string) error {
+	data, err := os.ReadFile(path)
+	var loaded []ChatMessage
+	if err == nil {
+		err = json.Unmarshal(data, &loaded)
+	}
+	if err != nil {
+		return err
+	}
+	if len(loaded) == 0 {
+		loaded = []ChatMessage{{Role: "System", Content: "Loaded an empty history."}}
+	}
+	m.messages = loaded
+	m.renderedCache = nil
+	m.selectedMsg = len(m.messages) - 1
+	m.autoScroll = true
+	m.updateViewport()
+	m.viewport.GotoBottom()
+	return nil
+}
+
+// openHistoryEntry loads the chat marked in the history list. When the list
+// shows search results, the chat opens at the message that holds the text.
+func (m *model) openHistoryEntry() tea.Cmd {
+	vis := m.visibleHistory()
+	if len(vis) == 0 || m.historyCursor < 0 || m.historyCursor >= len(vis) {
+		return nil
+	}
+	path := vis[m.historyCursor]
+	hit := m.hitFor(path)
+	m.state = stateChat
+	m.focusMode = "list"
+	m.historyFind = false
+	m.historyFindIn.Blur()
+	if err := m.loadHistory(path); err != nil {
+		m.statusMsg = "Failed to load history: " + err.Error()
+		m.statusIsError = true
+	} else {
+		if hit >= 0 && hit < len(m.historyHits) {
+			if i := m.historyHits[hit].Index; i >= 0 && i < len(m.messages) {
+				m.selectedMsg = i
+				m.autoScroll = false
+				m.snappedMsg = -1
+				m.updateViewport()
+			}
+		}
+		m.statusMsg = "Loaded history."
+		m.statusIsError = false
+	}
+	m.historyHits = nil
+	m.historyFiles = loadHistoryFileList()
+	m.historyCursor = 0
 	return clearStatusCmd(5 * time.Second)
 }
 

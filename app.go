@@ -149,6 +149,11 @@ type model struct {
 	plainTokens      bool       // :colors off: no yellow/green token colours
 	seenImages       []imageRef // where the pictures sent in this run came from (imageview_ui.go)
 	showStats        bool       // CPU / RAM / GPU percentages in the header (Alt+H)
+	compactHinted    bool       // the ":compact" hint was already shown in this chat
+	budgetWarned     bool       // the cost note was already shown in this run
+	approveCalls     []ToolCall // tool calls that wait for a y/n answer
+	approveScroll    int        // first change line shown on the approval screen
+	writeApproved    bool       // the user said y: this batch may change files
 	statsGen         int        // identifies the running stats ticker
 	haveStats        bool
 	stats            SystemStats
@@ -161,10 +166,14 @@ type model struct {
 	historyRename    bool            // renaming the marked chat right now?
 	historyConfirm   bool            // delete the marked chat? waiting for y/n
 	historyRenameIn  textinput.Model // the rename box (holds the file name without .json)
+	historyFind      bool            // searching inside the saved chats right now?
+	historyFindIn    textinput.Model // the search box for the text of the chats
+	historyHits      []historyHit    // the chats the last search found
 	snippetCursor    int             // marked snippet in the snippet list
 	snippetTyping    bool            // typing a new snippet right now?
 	snippetConfirm   bool            // delete the marked snippet? waiting for y/n
 	snippetIn        textinput.Model // the snippet text box
+	lastSnippet      string          // the snippet deleted last, put back with u
 	width            int
 	height           int
 

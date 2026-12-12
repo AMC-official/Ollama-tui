@@ -17,18 +17,54 @@ import (
 func main() {
 	hostFlag := flag.String("host", defaultHost, "Ollama server URL")
 	consoleFlag := flag.Bool("console", false, "start in console mode (commands such as :status, :tokens, :ps)")
+	onceFlag := flag.Bool("once", false, "print one answer and exit, with no full screen (reads stdin when it is piped)")
+	promptFlag := flag.String("prompt", "", "one question: print the answer and exit (implies --once)")
+	modelFlag := flag.String("model", "", "model to use with --once / --prompt (default: the last model of the backend)")
+	backendFlag := flag.String("backend", "", "backend for --once / --prompt: ollama, openrouter or openai")
 	flag.Parse()
 
 	cfg := loadConfig()
+	// The write tools are experimental and off unless the user turned them on.
+	writesEnabled.Store(cfg.AllowWrites)
 	migrateLegacyChats()
 	backend := cfg.Backend
 	if backend != backendOpenRouter && backend != backendOpenAI {
 		backend = backendOllama
 	}
+	if *backendFlag != "" {
+		b := strings.ToLower(strings.TrimSpace(*backendFlag))
+		if b != backendOllama && b != backendOpenRouter && b != backendOpenAI {
+			fmt.Fprintf(os.Stderr, "ollama-tui: unknown backend %q. Use ollama, openrouter or openai.\n", *backendFlag)
+			os.Exit(2)
+		}
+		backend = b
+	}
 
 	host := normalizeHost(*hostFlag)
 	if host == "" {
 		host = defaultHost
+	}
+
+	// One answer, then exit: asked for with --prompt or --once, or because text
+	// is piped in. The question and the model are read and checked here, before
+	// a server is started, so a wrong call costs no wait. The full screen is
+	// never built in this case.
+	oneShot := !*consoleFlag && (*onceFlag || *promptFlag != "" || stdinPiped())
+	prompt := *promptFlag
+	if oneShot {
+		// Read stdin only when something is really piped in: --once alone in a
+		// terminal must not wait for input that never comes.
+		if prompt == "" && stdinPiped() {
+			prompt = readPipedPrompt()
+		}
+		if strings.TrimSpace(prompt) == "" {
+			fmt.Fprintln(os.Stderr, "ollama-tui: no prompt. Use --prompt \"...\" or pipe the text in.")
+			os.Exit(2)
+		}
+		if *modelFlag == "" && cfg.LastModel[backend] == "" {
+			fmt.Fprintf(os.Stderr, "ollama-tui: no model for %s. Use --model NAME.\n", backendLabel(backend))
+			os.Exit(2)
+		}
 	}
 
 	// Manage only a local server, and start one only if nothing answers yet.
@@ -49,6 +85,17 @@ func main() {
 		} else {
 			ollamaMissing = true
 		}
+	}
+
+	if oneShot {
+		modelName := *modelFlag
+		if modelName == "" {
+			modelName = cfg.LastModel[backend]
+		}
+		code := runOnce(cfg, host, backend, modelName, prompt)
+		// Leave the machine as we found it: stop a server this run started.
+		stopOllama(ollamaCmd)
+		os.Exit(code)
 	}
 
 	ta := textarea.New()
@@ -120,6 +167,10 @@ func main() {
 	histRenameIn.Prompt = "┃ "
 	histRenameIn.Placeholder = "new name (without .json)"
 	histRenameIn.CharLimit = 200
+	histFindIn := textinput.New()
+	histFindIn.Prompt = "┃ "
+	histFindIn.Placeholder = "find text in the saved chats"
+	histFindIn.CharLimit = 128
 	snippetIn := textinput.New()
 	snippetIn.Prompt = "┃ "
 	snippetIn.Placeholder = "type a snippet, then Enter"
@@ -152,6 +203,7 @@ func main() {
 		searchInput:         searchIn,
 		historyFilterIn:     histFilterIn,
 		historyRenameIn:     histRenameIn,
+		historyFindIn:       histFindIn,
 		snippetIn:           snippetIn,
 		expInput:            newExplorerInput(),
 		consoleVP:           cvp,

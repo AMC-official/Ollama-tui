@@ -89,6 +89,10 @@ func consoleHelp() []string {
 		"  :chat             (no prompt) the whole chat as the model receives it, with the tokens coloured",
 		"  :dump [full]      like :chat without a prompt; :dump full shows every line of long messages",
 		"  :ctx              what fills the context window: the size of every message",
+		"  :compact [keep]   sum up the older part of the chat and keep the last few messages (6 by default)",
+		"  :cost             tokens of this run, and what they cost at your prices",
+		"  :price [in out]   show or set your prices (dollars per million tokens; :price clear), or just :price 3 15",
+		"  :budget [amount]  show or set a cost warning for this run (:budget 2, or :budget clear)",
 		"  :colors [on|off]  yellow/green token colours",
 		"  :tokens           token usage of this run and the context window",
 		"  :top              CPU, RAM, swap and GPU usage right now, with bars",
@@ -97,6 +101,7 @@ func consoleHelp() []string {
 		"  :copy             copy the last AI reply to the clipboard",
 		"  :export [name]    save the chat as a Markdown file",
 		"  :limits [on|off]  size caps for attachments and calculator expressions (on by default; :limits alone shows the state)",
+		"  :writes [on|off]  experimental: let the model create and edit files, each change behind a y/n question (:writes alone shows the state)",
 		"  :set [key value]  show or change temp, top_p, top_k or ctx",
 		"  :system [text]    show, set or clear the system prompt (:system clear)",
 		"  :models [text]    list the models (optionally only those containing text)",
@@ -109,6 +114,7 @@ func consoleHelp() []string {
 		"  :kill             stop the Ollama server, if ollama-tui started it",
 		"  :save [name]      save this console log as a .json file",
 		"  :logs             where chats and console logs are saved, and the latest files",
+		"  :trash [restore|empty]  deleted chats: list them, put one back, or empty the folder",
 		"  :clear            clear this screen",
 		"  :exit             close the console (Esc or Ctrl+G work too)",
 	}
@@ -295,6 +301,17 @@ func (m *model) runConsole(line string) tea.Cmd {
 		m.consolePrint(m.dumpLines(dumpOptions{bodies: true, full: strings.EqualFold(arg, "full")})...)
 	case "ctx", "context":
 		m.consolePrint(m.dumpLines(dumpOptions{})...)
+	case "writes", "write":
+		m.consoleWrites(arg)
+	case "cost", "spend", "money":
+		m.consoleCost()
+	case "price", "prices":
+		m.consolePrice(arg)
+	case "budget", "limit":
+		m.consoleBudget(arg)
+	case "compact", "summarise", "summarize":
+		m.consolePrint(fmt.Sprintf("Summing up the older part of the chat (keeping the last %d messages)…", compactKeepFromArg(arg)))
+		return m.compactCmd(compactKeepFromArg(arg))
 	case "colors", "colours", "color":
 		m.consoleColors(arg)
 	case "images", "imgs":
@@ -317,6 +334,8 @@ func (m *model) runConsole(line string) tea.Cmd {
 		m.consoleSave(arg)
 	case "logs", "path":
 		m.consoleLogs()
+	case "trash", "deleted":
+		m.consoleTrash(arg)
 	case "sudo":
 		m.consolePrint("Nice try.")
 	case "doas":
@@ -368,6 +387,9 @@ func (m model) tokenLines() []string {
 			fmt.Sprintf("  generated tokens:  %d", m.usageCompletion),
 			fmt.Sprintf("  total:             %d", m.usagePrompt+m.usageCompletion),
 		)
+		if t := m.costText(); t != "" {
+			lines = append(lines, "Cost of this run at your prices: "+t+" (:cost for the details)")
+		}
 		last := fmt.Sprintf("Last reply: %d prompt + %d generated tokens", m.lastUsage.Prompt, m.lastUsage.Completion)
 		if m.lastUsage.TokensPerSec > 0 {
 			last += fmt.Sprintf(", %.1f tokens/s", m.lastUsage.TokensPerSec)

@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -318,6 +316,31 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 			m.historyRenameIn, cmd = m.historyRenameIn.Update(msg)
 			return m, cmd, true
 		}
+		if m.historyFind {
+			// Typing in the search box: every key runs the search again.
+			switch msg.String() {
+			case "esc":
+				m.clearHistoryFind()
+				return m, nil, true
+			case "enter":
+				// Open the chat at the message that holds the text.
+				m.historyFindIn.Blur()
+				return m, m.openHistoryEntry(), true
+			case "up":
+				m.moveHistoryCursor(-1)
+			case "down":
+				m.moveHistoryCursor(1)
+			case "ctrl+u":
+				m.historyFindIn.SetValue("")
+				m.findHistory()
+			default:
+				var cmd tea.Cmd
+				m.historyFindIn, cmd = m.historyFindIn.Update(msg)
+				m.findHistory()
+				return m, cmd, true
+			}
+			return m, nil, true
+		}
 		if m.historyTyping {
 			switch msg.String() {
 			case "esc":
@@ -381,36 +404,19 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 			if len(m.visibleHistory()) > 0 {
 				m.historyConfirm = true
 			}
+		case "u":
+			return m, m.restoreNewestHistory(), true
+		case "s":
+			// Search inside the saved chats, not only their names.
+			m.historyFind = true
+			m.historyFilter = ""
+			m.historyFilterIn.SetValue("")
+			m.historyFindIn.SetValue("")
+			m.historyFindIn.Focus()
+			m.historyHits = nil
+			m.historyCursor = 0
 		case "enter":
-			if vis := m.visibleHistory(); len(vis) > 0 {
-				data, err := os.ReadFile(vis[m.historyCursor])
-				// Decode into a fresh slice: reusing m.messages kept its old backing
-				// array, so fields a saved chat does not have (thinking, context)
-				// leaked in from the chat that was open before.
-				var loaded []ChatMessage
-				if err == nil {
-					err = json.Unmarshal(data, &loaded)
-				}
-				m.state = stateChat
-				m.focusMode = "list"
-				if err != nil {
-					m.statusMsg = "Failed to load history: " + err.Error()
-					m.statusIsError = true
-				} else {
-					if len(loaded) == 0 {
-						loaded = []ChatMessage{{Role: "System", Content: "Loaded an empty history."}}
-					}
-					m.messages = loaded
-					m.renderedCache = nil
-					m.selectedMsg = len(m.messages) - 1
-					m.autoScroll = true
-					m.updateViewport()
-					m.viewport.GotoBottom()
-					m.statusMsg = "Loaded history."
-					m.statusIsError = false
-				}
-				cmds = append(cmds, clearStatusCmd(5*time.Second))
-			}
+			return m, m.openHistoryEntry(), true
 		}
 		return m, tea.Batch(cmds...), true
 	}

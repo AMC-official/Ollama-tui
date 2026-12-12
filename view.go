@@ -370,11 +370,20 @@ func (m model) View() string {
 
 	if m.state == stateHistory {
 		var items []string
-		for _, f := range m.visibleHistory() {
-			items = append(items, filepath.Base(f))
+		if m.historyFind || len(m.historyHits) > 0 {
+			for _, h := range m.historyHits {
+				items = append(items, fmt.Sprintf("%s  (%d)  %s", filepath.Base(h.Path), h.Count, h.Snippet))
+			}
+		} else {
+			for _, f := range m.visibleHistory() {
+				items = append(items, filepath.Base(f))
+			}
 		}
 		var b strings.Builder
 		b.WriteString(aiLabelStyle.Render("Chat history") + "\n\n")
+		if m.historyFind {
+			b.WriteString("Find in chats: " + m.historyFindIn.View() + "\n\n")
+		}
 		if m.historyTyping {
 			b.WriteString("Filter: " + m.historyFilterIn.View() + "\n\n")
 		} else if m.historyFilter != "" {
@@ -391,16 +400,20 @@ func (m model) View() string {
 			b.WriteString("Rename to: " + m.historyRenameIn.View() + ".json  " + keyHelp([][2]string{{"Enter", "save"}, {"Esc", "cancel"}}, m.pageInnerWidth()) + "\n\n")
 		}
 		if len(items) == 0 {
-			if len(m.historyFiles) == 0 {
+			switch {
+			case m.historyFind && m.historyFindIn.Value() != "":
+				b.WriteString("(no saved chat holds that text)\n")
+			case len(m.historyFiles) == 0:
 				b.WriteString("No saved histories found.\n")
-			} else {
+			default:
 				b.WriteString("(no chat matches the filter)\n")
 			}
 		} else {
 			b.WriteString(m.renderScrollableList(items, m.historyCursor, m.pageInnerHeight()-9))
 		}
 		b.WriteString("\n" + keyHelp([][2]string{
-			{"↑/↓", "select"}, {"/", "filter"}, {"r", "rename"}, {"Del", "delete"},
+			{"↑/↓", "select"}, {"/", "filter names"}, {"s", "search text"}, {"r", "rename"}, {"Del", "delete"},
+			{"u", "undo delete"},
 			{"Enter", "load"}, {"Esc", "cancel"},
 		}, m.pageInnerWidth()))
 		if sl := m.statusLine(); sl != "" {
@@ -420,6 +433,9 @@ func (m model) View() string {
 	}
 	if m.state == stateSnippets {
 		return m.snippetScreen()
+	}
+	if m.state == stateApproveWrite {
+		return m.approveScreen()
 	}
 	if m.state == stateSelectModel {
 		title := aiLabelStyle.Render("Select a model") + " " + grayText("• "+backendLabel(m.backend))

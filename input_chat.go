@@ -620,7 +620,9 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				m.openSettings()
 			case "J":
 				dir := historyDir()
-				filename := fmt.Sprintf("chat_%s.json", time.Now().Format("20060102_150405"))
+				// The name comes from the first question, with the date in
+				// front. freeName keeps an older chat with the same name.
+				filename := filepath.Base(freeName(dir, autoChatName(m.messages)+".json"))
 				data, _ := json.MarshalIndent(m.messages, "", "  ")
 				err := os.MkdirAll(dir, 0755)
 				if err == nil {

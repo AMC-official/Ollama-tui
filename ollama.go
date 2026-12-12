@@ -105,6 +105,10 @@ func buildChatMessages(history []ChatMessage, systemPrompt string, images []stri
 				continue
 			}
 			out = append(out, OllamaChatMsg{Role: "assistant", Content: content, ToolCalls: h.ToolCalls})
+		case "Summary":
+			// A compacted chat sends the summary as a system message, so the
+			// messages it replaced cost nothing.
+			out = append(out, OllamaChatMsg{Role: "system", Content: h.Content})
 		case "Tool":
 			out = append(out, OllamaChatMsg{Role: "tool", ToolName: h.ToolName, ToolCallID: h.ToolCallID, Content: h.Content})
 		}

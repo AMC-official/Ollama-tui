@@ -85,16 +85,42 @@ func (m *model) addSnippet() tea.Cmd {
 	return clearStatusCmd(5 * time.Second)
 }
 
-// deleteSnippet deletes the marked snippet after the y/n question.
+// deleteSnippet deletes the marked snippet after the y/n question. The text
+// is kept, so u can put it back.
 func (m *model) deleteSnippet() tea.Cmd {
 	m.snippetConfirm = false
 	if m.snippetCursor < 0 || m.snippetCursor >= len(m.config.Snippets) {
 		return nil
 	}
+	m.lastSnippet = m.config.Snippets[m.snippetCursor]
 	m.config.Snippets = append(m.config.Snippets[:m.snippetCursor], m.config.Snippets[m.snippetCursor+1:]...)
 	saveConfig(m.config)
 	m.clampSnippetCursor()
-	m.statusMsg = "Snippet deleted."
+	m.statusMsg = "Snippet deleted (press u to undo)."
+	m.statusIsError = false
+	return clearStatusCmd(5 * time.Second)
+}
+
+// restoreSnippet puts back the snippet deleted last in this run.
+func (m *model) restoreSnippet() tea.Cmd {
+	if m.lastSnippet == "" {
+		m.statusMsg = "Nothing to undo."
+		m.statusIsError = true
+		return clearStatusCmd(5 * time.Second)
+	}
+	for _, s := range m.config.Snippets {
+		if s == m.lastSnippet {
+			m.lastSnippet = ""
+			m.statusMsg = "That snippet is in the list again."
+			m.statusIsError = true
+			return clearStatusCmd(5 * time.Second)
+		}
+	}
+	m.config.Snippets = append(m.config.Snippets, m.lastSnippet)
+	saveConfig(m.config)
+	m.snippetCursor = len(m.config.Snippets) - 1
+	m.lastSnippet = ""
+	m.statusMsg = "Snippet restored."
 	m.statusIsError = false
 	return clearStatusCmd(5 * time.Second)
 }
@@ -121,7 +147,7 @@ func (m model) snippetScreen() string {
 	}
 	b.WriteString("\n" + keyHelp([][2]string{
 		{"↑/↓", "select"}, {"Enter", "insert"}, {"n", "new"},
-		{"Del", "delete"}, {"Esc", "back"},
+		{"Del", "delete"}, {"u", "undo"}, {"Esc", "back"},
 	}, m.pageInnerWidth()))
 	if sl := m.statusLine(); sl != "" {
 		b.WriteString("\n" + sl)
@@ -175,6 +201,8 @@ func (m model) updateSnippetsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(m.config.Snippets) > 0 {
 			m.snippetConfirm = true
 		}
+	case "u":
+		return m, m.restoreSnippet()
 	case "enter":
 		if m.insertSnippet() {
 			m.updateViewport()

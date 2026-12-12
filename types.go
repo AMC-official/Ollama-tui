@@ -198,6 +198,15 @@ type Config struct {
 	// LastModel is the model picked for each backend (the key is the
 	// backend name), so the model screen marks it again next time.
 	LastModel map[string]string `json:"last_model,omitempty"`
+	// PriceInPerM and PriceOutPerM are what the user pays for a million
+	// tokens (dollars), so the app can show what a run costs. 0 = unknown.
+	PriceInPerM  float64 `json:"price_in_per_m,omitempty"`
+	PriceOutPerM float64 `json:"price_out_per_m,omitempty"`
+	// BudgetUSD is the point where a run gets one note about the cost.
+	BudgetUSD float64 `json:"budget_usd,omitempty"`
+	// AllowWrites turns on the experimental write_file and edit_file tools
+	// (:writes on). Each change still waits for a y/n answer.
+	AllowWrites bool `json:"allow_writes,omitempty"`
 }
 
 // ModelPref is the saved thinking/tools choice for one model.
@@ -242,9 +251,10 @@ const (
 	stateAPIKeys
 	stateError
 	stateExiting
-	stateResume     // "continue the chat saved by the last run?"
-	stateSelectText // one message, full screen, in plain text, for copying part of it
-	stateSnippets   // saved prompts: insert one into the input box, or manage the list
+	stateResume       // "continue the chat saved by the last run?"
+	stateSelectText   // one message, full screen, in plain text, for copying part of it
+	stateSnippets     // saved prompts: insert one into the input box, or manage the list
+	stateApproveWrite // the model asked to change files: y/n before it happens
 )
 
 // The steps of the "pull a model" screen.
