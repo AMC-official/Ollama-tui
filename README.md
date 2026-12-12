@@ -250,8 +250,8 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Shift + T | List | Show the selected message alone in plain text, to select part of it (arrows, PgUp/PgDn, Home/End; Esc or Enter goes back) |
 | / | List | Find text in the chat (Enter keeps it, Esc clears it) |
 | n / p | List | Jump to the next / previous message that holds the find text |
-| R | List | Ask the last question again (the old answer is dropped) |
-| E | List | Put the last question back in the input box to edit it |
+| Shift + R | List | Ask the last question again (the old answer is dropped) |
+| Shift + E | List | Put the last question back in the input box to edit it |
 | Shift + N | List | Start a completely new chat |
 | Shift + S | List | Switch to a different model |
 | Shift + P | List | Open the Settings screen (system prompt, temperature, top P, top K, context) |
