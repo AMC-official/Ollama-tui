@@ -191,12 +191,39 @@ func grayText(s string) string {
 	return lipgloss.NewStyle().Foreground(colorGray).Render(s)
 }
 
+// renderSig holds the parts of a message that change what is drawn. Two of
+// these compare much faster than the markdown renderer runs, so a message is
+// drawn again only when its own signature changed.
+type renderSig struct {
+	role, tool, content, thinking, usage, elapsed string
+	calls                                         int
+}
+
+func sigOf(msg ChatMessage) renderSig {
+	return renderSig{msg.Role, msg.ToolName, msg.Content, msg.Thinking, msg.Usage, msg.Elapsed, len(msg.ToolCalls)}
+}
+
 // Optimized updateViewport with caching
 func (m *model) updateViewport() {
-	if m.cacheWidth != m.viewport.Width || m.cacheShowThinking != m.showThinking || len(m.renderedCache) != len(m.messages) {
+	n := len(m.messages)
+	sameWidth := m.cacheWidth == m.viewport.Width && m.cacheShowThinking == m.showThinking
+	switch {
+	case !sameWidth || n < len(m.renderedCache):
 		// Everything has to be drawn again.
-		m.renderedCache = make([]string, len(m.messages))
-	} else if m.cacheSelected != m.selectedMsg || m.cacheFocusMode != m.focusMode {
+		m.renderedCache = make([]string, n)
+	case n > len(m.renderedCache):
+		// Messages were added: the drawn ones stay, only the new ones
+		// are drawn.
+		m.renderedCache = append(m.renderedCache, make([]string, n-len(m.renderedCache))...)
+	}
+	// The signatures must line up with the drawn lines, also after a
+	// longer chat was replaced by a shorter one.
+	if len(m.cacheSigs) != n {
+		sigs := make([]renderSig, n)
+		copy(sigs, m.cacheSigs)
+		m.cacheSigs = sigs
+	}
+	if m.cacheSelected != m.selectedMsg || m.cacheFocusMode != m.focusMode {
 		// Only the old and the new selection look different.
 		for _, k := range []int{m.cacheSelected, m.selectedMsg} {
 			if k >= 0 && k < len(m.renderedCache) {
@@ -210,16 +237,32 @@ func (m *model) updateViewport() {
 	m.cacheShowThinking = m.showThinking
 
 	textWidth := m.viewport.Width - 3
+
+	// Draw only what changed: markdown is slow, so it must not run for a
+	// frame that changed nothing (a key press, a tick). Every message is
+	// checked, so a message that changes in the middle of the chat (the
+	// tool calls of an answer, for example) cannot leave an old line on
+	// screen.
+	changed := false
+	for i, msg := range m.messages {
+		sig := sigOf(msg)
+		if len(m.renderedCache[i]) == 0 || sig != m.cacheSigs[i] {
+			m.renderedCache[i] = m.renderMessage(msg, i, textWidth)
+			m.cacheSigs[i] = sig
+			changed = true
+		}
+	}
+	if !changed && m.selectedMsg == m.snappedMsg && m.viewport.Height == m.cacheVPHeight {
+		return // nothing to draw and nothing to scroll
+	}
+	m.cacheVPHeight = m.viewport.Height
+
 	var sb strings.Builder
 	selectedMsgStartLine := 0
 	selectedMsgEndLine := 0
 	currentLine := 0
 
 	for i, msg := range m.messages {
-		if len(m.renderedCache[i]) == 0 || i == len(m.messages)-1 {
-			m.renderedCache[i] = m.renderMessage(msg, i, textWidth)
-		}
-
 		lines := strings.Count(m.renderedCache[i], "\n") + 1
 		if i == m.selectedMsg {
 			selectedMsgStartLine = currentLine
@@ -231,7 +274,7 @@ func (m *model) updateViewport() {
 		sb.WriteString("\n")
 
 		// A blank line after every chat message (small notes stay packed together).
-		if !isNoteMsg(msg) && i < len(m.messages)-1 {
+		if !isNoteMsg(msg) && i < n-1 {
 			sb.WriteString("\n")
 			currentLine++
 		}
@@ -271,7 +314,7 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 
 	pointer := "   "
 	if isSelected {
-		pointer = lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(" > ")
+		pointer = listCursorStyle.Render(" > ")
 	}
 
 	// Notes: a label and one wrapped line of text.
@@ -287,25 +330,21 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 	isNote := noteLabel != ""
 
 	// One colour per role: cyan for you, purple for the AI, grey for notes.
-	roleColor := colorCyan
+	// The styles are made once (types.go), not for every drawn message.
 	label := "You"
+	labelStyle, selectedLabelStyle, barStyle := userLabelStyle, selectedUserLabelStyle, barUserStyle
 	switch {
 	case isNote:
-		roleColor = colorGray
 		label = noteLabel
+		labelStyle, selectedLabelStyle, barStyle = grayItalicStyle, selectedNoteLabelStyle, barNoteStyle
 	case msg.Role == "AI":
-		roleColor = colorPurple
 		label = "AI"
+		labelStyle, selectedLabelStyle, barStyle = aiLabelStyle, selectedAILabelStyle, barAIStyle
 	}
 
-	var styledLabel string
-	switch {
-	case isSelected:
-		styledLabel = lipgloss.NewStyle().Background(roleColor).Foreground(lipgloss.Color("0")).Bold(true).Render(" " + label + " ")
-	case isNote:
-		styledLabel = lipgloss.NewStyle().Foreground(colorGray).Italic(true).Render(label)
-	default:
-		styledLabel = lipgloss.NewStyle().Foreground(roleColor).Bold(true).Render(label)
+	styledLabel := labelStyle.Render(label)
+	if isSelected {
+		styledLabel = selectedLabelStyle.Render(" " + label + " ")
 	}
 
 	if isNote {
@@ -332,11 +371,10 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 	var body strings.Builder
 
 	if msg.Role == "AI" && msg.Thinking != "" && m.showThinking {
-		thoughtStyle := lipgloss.NewStyle().Foreground(colorGray).Italic(true)
 		wrappedThoughts := lipgloss.NewStyle().Width(wrapWidth).Render(msg.Thinking)
-		body.WriteString(thoughtStyle.Render("🤔 [Thinking...]"))
+		body.WriteString(grayItalicStyle.Render("🤔 [Thinking...]"))
 		body.WriteString("\n")
-		body.WriteString(thoughtStyle.Render(wrappedThoughts))
+		body.WriteString(grayItalicStyle.Render(wrappedThoughts))
 		body.WriteString("\n\n")
 	}
 
@@ -355,11 +393,11 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 	if msg.Role == "AI" {
 		if meta := replyMetaLine(msg); meta != "" {
 			body.WriteString("\n")
-			body.WriteString(lipgloss.NewStyle().Foreground(colorGray).Italic(true).Render(meta))
+			body.WriteString(grayItalicStyle.Render(meta))
 		}
 	}
 
-	bar := lipgloss.NewStyle().Foreground(roleColor).Render("▎")
+	bar := barStyle.Render("▎")
 	lines := append([]string{styledLabel}, strings.Split(body.String(), "\n")...)
 	for k := range lines {
 		lines[k] = bar + " " + lines[k]

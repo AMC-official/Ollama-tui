@@ -1,11 +1,39 @@
 package main
 
 import (
+	"github.com/charmbracelet/bubbles/viewport"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// The coloured console lines are kept beside the plain ones, so they must
+// always line up: a line set from outside must be coloured again, not paired
+// with the colour of another line.
+func TestConsoleColoursStayWithTheirLines(t *testing.T) {
+	m := model{consoleVP: viewport.New(60, 10)}
+	m.consolePrint("first line", "> :help", "✓ done")
+	if len(m.consoleStyled) != len(m.consoleLines) {
+		t.Fatalf("styled lines %d, plain lines %d", len(m.consoleStyled), len(m.consoleLines))
+	}
+	if got, want := m.consoleStyled[1], styleConsoleLine("> :help"); got != want {
+		t.Errorf("line 2 is coloured as %q, want %q", got, want)
+	}
+
+	// A line put in from outside: the colours are made again for all lines.
+	m.consoleLines = []string{"✗ broken"}
+	m.refreshConsole()
+	if len(m.consoleStyled) != 1 || m.consoleStyled[0] != styleConsoleLine("✗ broken") {
+		t.Errorf("the new line was not coloured right: %q", m.consoleStyled)
+	}
+
+	// :clear empties both lists.
+	m.runConsole(":clear")
+	if len(m.consoleLines) != 0 || len(m.consoleStyled) != 0 {
+		t.Errorf("clear left %d lines and %d coloured", len(m.consoleLines), len(m.consoleStyled))
+	}
+}
 
 func TestConsoleSystem(t *testing.T) {
 	isolate(t)

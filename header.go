@@ -47,8 +47,8 @@ func (m model) headerLines() int {
 
 func (m model) headerView(modelName string) string {
 	used, percent, color := m.tokenMeter()
-	gray := lipgloss.NewStyle().Foreground(colorGray)
-	pct := lipgloss.NewStyle().Foreground(color).Render(fmt.Sprintf(" %.0f%%", percent))
+	gray := grayStyle
+	pct := barStyle(color).Render(fmt.Sprintf(" %.0f%%", percent))
 
 	inner := m.width - 4
 	if inner < 20 {

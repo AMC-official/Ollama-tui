@@ -195,6 +195,9 @@ type Config struct {
 	// Snippets are saved prompts the user inserts with Ctrl+U. They are
 	// not sent automatically; the user edits and sends them as usual.
 	Snippets []string `json:"snippets,omitempty"`
+	// LastModel is the model picked for each backend (the key is the
+	// backend name), so the model screen marks it again next time.
+	LastModel map[string]string `json:"last_model,omitempty"`
 }
 
 // ModelPref is the saved thinking/tools choice for one model.
@@ -271,4 +274,19 @@ var (
 	headerStyle   = lipgloss.NewStyle().Foreground(colorGray).Border(lipgloss.NormalBorder(), false, false, true, false).Padding(0, 1)
 	textareaStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colorGray).Padding(0, 2)
 	statusStyle   = lipgloss.NewStyle().Foreground(colorGray).Padding(0, 1)
+
+	// Styles used while drawing the chat. They are made once, so a frame
+	// does not build a new style for every message it draws.
+	grayItalicStyle        = lipgloss.NewStyle().Foreground(colorGray).Italic(true)
+	listCursorStyle        = lipgloss.NewStyle().Foreground(colorCyan).Bold(true)
+	barUserStyle           = lipgloss.NewStyle().Foreground(colorCyan)
+	barAIStyle             = lipgloss.NewStyle().Foreground(colorPurple)
+	barNoteStyle           = lipgloss.NewStyle().Foreground(colorGray)
+	barEmptyStyle          = lipgloss.NewStyle().Foreground(colorGray)
+	grayStyle              = lipgloss.NewStyle().Foreground(colorGray)
+	redStyle               = lipgloss.NewStyle().Foreground(colorRed)
+	greenStyle             = lipgloss.NewStyle().Foreground(colorGreen)
+	selectedUserLabelStyle = lipgloss.NewStyle().Background(colorCyan).Foreground(lipgloss.Color("0")).Bold(true)
+	selectedAILabelStyle   = lipgloss.NewStyle().Background(colorPurple).Foreground(lipgloss.Color("0")).Bold(true)
+	selectedNoteLabelStyle = lipgloss.NewStyle().Background(colorGray).Foreground(lipgloss.Color("0")).Bold(true)
 )

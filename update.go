@@ -95,12 +95,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.refreshConsole()
 
-		// Recreate Glamour renderer with new width
-		r, _ := glamour.NewTermRenderer(
-			glamour.WithStylePath("dark"),
-			glamour.WithWordWrap(msg.Width-10),
-		)
-		m.renderer = r
+		// Recreate the Glamour renderer only when the width really changed: a
+		// resize sends many size messages, and each renderer costs a lot.
+		if m.rendererWidth != msg.Width {
+			r, _ := glamour.NewTermRenderer(
+				glamour.WithStylePath("dark"),
+				glamour.WithWordWrap(msg.Width-10),
+			)
+			m.renderer = r
+			m.rendererWidth = msg.Width
+		}
 
 		m.updateViewport()
 
@@ -149,6 +153,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.cursor >= len(m.models) {
 			m.cursor = 0
 		}
+		if m.state == stateLoading {
+			m.markSavedModel() // a fresh list starts on the model used last
+		}
+		m.moveCursor(0) // the filter must not hide the marked row
 		m.state = stateSelectModel
 		m.statusMsg = fmt.Sprintf("%s: %d models. Press / to filter.", backendLabel(m.backend), len(m.models))
 		m.statusIsError = false
@@ -192,17 +200,25 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.models = msg.models
 		m.listError = ""
-		if m.selectAfterFetch != "" {
+		switch {
+		case m.selectAfterFetch != "":
+			// the model that was just pulled comes back marked
 			for idx, name := range m.models {
 				if name == m.selectAfterFetch {
 					m.cursor = idx
+					break
 				}
 			}
 			m.selectAfterFetch = ""
+		case m.state == stateLoading:
+			// A fresh list (start, backend switch, reload) starts on the model
+			// used last. A refresh after a delete leaves the selection alone.
+			m.markSavedModel()
 		}
 		if m.cursor >= len(m.models) {
 			m.cursor = 0
 		}
+		m.moveCursor(0) // the filter must not hide the marked row
 		m.state = stateSelectModel
 
 	case historyFilesMsg:

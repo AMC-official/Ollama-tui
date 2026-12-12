@@ -69,13 +69,14 @@ func (m model) renderScrollableList(items []string, cursor int, maxHeight int) s
 		s.WriteString(fmt.Sprintf("  \u2191 (%d more)\n", start))
 	}
 	for i := start; i < end; i++ {
-		c := " "
-		style := lipgloss.NewStyle()
 		if i == cursor {
-			c = ">"
-			style = style.Foreground(colorCyan).Bold(true)
+			s.WriteString(listCursorStyle.Render("> " + items[i]))
+			s.WriteString("\n")
+			continue
 		}
-		s.WriteString(style.Render(fmt.Sprintf("%s %s", c, items[i])) + "\n")
+		s.WriteString(" ")
+		s.WriteString(items[i])
+		s.WriteString("\n")
 	}
 	if showBelow {
 		s.WriteString(fmt.Sprintf("  \u2193 (%d more)\n", len(items)-end))
@@ -102,7 +103,7 @@ func (m model) chatHelpText() string {
 		if m.supportsTools {
 			pairs = append(pairs, [2]string{"Ctrl+Y", "tools"})
 		}
-		return lipgloss.NewStyle().Foreground(colorPurple).Bold(true).Render("[LIST]") + " " + keyHelp(pairs, m.pageInnerWidth())
+		return aiLabelStyle.Render("[LIST]") + " " + keyHelp(pairs, m.pageInnerWidth())
 	}
 	prefix := ""
 	if len(m.attachments) > 0 {
@@ -121,7 +122,7 @@ func (m model) chatHelpText() string {
 	if m.supportsTools {
 		pairs = append(pairs, [2]string{"Ctrl+Y", "for tooling mode"})
 	}
-	return prefix + lipgloss.NewStyle().Foreground(colorPurple).Bold(true).Render("[CHAT]") + " " + keyHelp(pairs, m.pageInnerWidth())
+	return prefix + aiLabelStyle.Render("[CHAT]") + " " + keyHelp(pairs, m.pageInnerWidth())
 }
 
 // chatHelpLines is how many lines chatHelpText takes now. The window

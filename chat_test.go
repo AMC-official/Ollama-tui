@@ -96,6 +96,48 @@ func TestStopGeneration(t *testing.T) {
 	}
 }
 
+// The drawn lines are kept between frames, so a message that changes in the
+// middle of the chat must be drawn again. This is what an answer that asks
+// for a tool does: its tool calls are filled in after it was first drawn.
+func TestToolCallNoteReachesTheScreen(t *testing.T) {
+	m := model{viewport: viewport.New(60, 12), focusMode: "textarea", selectedMsg: -1, snappedMsg: -1}
+	m.messages = []ChatMessage{{Role: "You", Content: "what is 2+2?"}, {Role: "AI"}}
+	m.updateViewport()
+
+	// The model asks for a tool; the app adds the results and starts the
+	// follow-up answer, so the answer is no longer the last message.
+	m.messages[1].ToolCalls = []ToolCall{{Function: ToolCallFunction{Name: "calculate"}}}
+	m.messages = append(m.messages,
+		ChatMessage{Role: "Tool", ToolName: "calculate", Content: "4"},
+		ChatMessage{Role: "AI", Content: "It is 4."},
+	)
+	m.updateViewport()
+
+	if got := m.viewport.View(); !strings.Contains(got, "calling calculate") {
+		t.Errorf("the tool call note is missing:\n%s", got)
+	}
+}
+
+// A new chat can be shorter than the old one. The kept lines must not carry
+// over, and the cache must not keep a stale length.
+func TestShorterChatDoesNotReuseTheOldCache(t *testing.T) {
+	m := model{viewport: viewport.New(60, 10), focusMode: "list", selectedMsg: -1, snappedMsg: -1}
+	for i := 0; i < 6; i++ {
+		m.messages = append(m.messages, ChatMessage{Role: "System", Content: fmt.Sprintf("old %d", i)})
+	}
+	m.updateViewport()
+
+	// Loading a history throws the drawn lines away and brings a shorter chat.
+	m.renderedCache = nil
+	m.messages = []ChatMessage{{Role: "You", Content: "new question"}, {Role: "AI", Content: "new answer"}}
+	m.updateViewport()
+
+	got := m.viewport.View()
+	if strings.Contains(got, "old ") || !strings.Contains(got, "new answer") {
+		t.Errorf("the view did not follow the new chat:\n%s", got)
+	}
+}
+
 func TestScrollingIsNotForcedDownWhileStreaming(t *testing.T) {
 	m := model{viewport: viewport.New(40, 5), focusMode: "list", autoScroll: true, selectedMsg: -1, snappedMsg: -1}
 	for i := 0; i < 20; i++ {

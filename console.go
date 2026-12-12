@@ -114,13 +114,47 @@ func consoleHelp() []string {
 	}
 }
 
+// styleConsoleLine colours one console line, the way the console draws it.
+func styleConsoleLine(l string) string {
+	switch {
+	case strings.HasPrefix(l, "> "):
+		return barUserStyle.Render(l)
+	case strings.HasPrefix(l, "✗"):
+		return redStyle.Render(l)
+	case strings.HasPrefix(l, "✓"):
+		return greenStyle.Render(l)
+	}
+	return l
+}
+
+// styleConsoleLines colours a whole slice of lines.
+func styleConsoleLines(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = styleConsoleLine(l)
+	}
+	return out
+}
+
 func (m *model) consolePrint(lines ...string) {
-	m.consoleLines = capLines(append(m.consoleLines, lines...), maxConsoleLines)
+	for _, l := range lines {
+		m.consoleLines = append(m.consoleLines, l)
+		m.consoleStyled = append(m.consoleStyled, styleConsoleLine(l))
+	}
+	if len(m.consoleLines) > maxConsoleLines {
+		m.consoleLines = capLines(m.consoleLines, maxConsoleLines)
+		m.consoleStyled = capLines(m.consoleStyled, maxConsoleLines)
+	}
 	m.refreshConsole()
 }
 
 func (m *model) refreshConsole() {
-	lines := m.consoleLines
+	// The coloured lines are kept as they are printed, so a :chat reply that
+	// streams in does not restyle every line of the screen for every token.
+	if len(m.consoleStyled) != len(m.consoleLines) {
+		m.consoleStyled = styleConsoleLines(m.consoleLines)
+	}
+	styled := m.consoleStyled
 	if m.ccChan != nil && m.ccText != "" {
 		// The reply of a :chat prompt, shown while it streams in (one colour per token).
 		toks := m.ccTokens
@@ -128,20 +162,7 @@ func (m *model) refreshConsole() {
 			toks = splitTokens(m.ccText)
 		}
 		live, _ := paintTokens(toks, 0, m.plainTokens)
-		lines = append(append([]string(nil), lines...), "AI: "+live)
-	}
-	styled := make([]string, len(lines))
-	for i, l := range lines {
-		switch {
-		case strings.HasPrefix(l, "> "):
-			styled[i] = lipgloss.NewStyle().Foreground(colorCyan).Render(l)
-		case strings.HasPrefix(l, "✗"):
-			styled[i] = lipgloss.NewStyle().Foreground(colorRed).Render(l)
-		case strings.HasPrefix(l, "✓"):
-			styled[i] = lipgloss.NewStyle().Foreground(colorGreen).Render(l)
-		default:
-			styled[i] = l
-		}
+		styled = append(append(make([]string, 0, len(styled)+1), styled...), "AI: "+live)
 	}
 	m.consoleVP.SetContent(lipgloss.NewStyle().Width(m.consoleVP.Width).Render(strings.Join(styled, "\n")))
 	m.consoleVP.GotoBottom()
@@ -227,6 +248,7 @@ func (m *model) runConsole(line string) tea.Cmd {
 		m.closeConsole()
 	case "clear", "cls":
 		m.consoleLines = nil
+		m.consoleStyled = nil
 		m.refreshConsole()
 	case "status":
 		m.consolePrint(m.statusLines()...)
@@ -373,6 +395,7 @@ func (m *model) consoleSwitch(arg string) tea.Cmd {
 	}
 
 	m.cursor = idx
+	m.rememberModel(name)
 	m.filter = ""
 	m.filterMode = false
 	m.filterInput.SetValue("")

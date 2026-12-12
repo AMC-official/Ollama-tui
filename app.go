@@ -129,6 +129,7 @@ type model struct {
 	consoleVP        viewport.Model
 	consoleIn        textinput.Model
 	consoleLines     []string
+	consoleStyled    []string // the coloured form of consoleLines, kept up to date
 	consoleHist      []string
 	consoleHistPos   int
 	konami           int // progress of a key sequence on the settings screen
@@ -175,6 +176,9 @@ type model struct {
 	cacheSelected       int
 	cacheFocusMode      string
 	cacheShowThinking   bool
+	cacheSigs           []renderSig // what each cached message looked like
+	cacheVPHeight       int         // viewport height when the content was set
+	rendererWidth       int         // terminal width the markdown renderer was built for
 }
 
 // --- Config Helpers ---
@@ -199,6 +203,38 @@ func saveConfig(cfg Config) {
 	// The file can hold API keys, so only you may read it.
 	os.WriteFile(path, data, 0600)
 	os.Chmod(path, 0600)
+}
+
+// rememberModel saves the model picked for the backend in use, so the model
+// screen marks it again the next time the app starts. It writes nothing when
+// the saved name is already this one.
+func (m *model) rememberModel(name string) {
+	if name == "" {
+		return
+	}
+	if m.config.LastModel == nil {
+		m.config.LastModel = make(map[string]string)
+	}
+	if m.config.LastModel[m.backend] == name {
+		return
+	}
+	m.config.LastModel[m.backend] = name
+	saveConfig(m.config)
+}
+
+// markSavedModel moves the selection to the model saved for the backend in
+// use. A model that is gone from the list leaves the selection where it is.
+func (m *model) markSavedModel() {
+	name := m.config.LastModel[m.backend]
+	if name == "" {
+		return
+	}
+	for i, candidate := range m.models {
+		if candidate == name {
+			m.cursor = i
+			return
+		}
+	}
 }
 
 // --- Misc Helpers ---

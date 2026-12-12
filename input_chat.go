@@ -336,6 +336,7 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				m.statusIsError = true
 				return m, clearStatusCmd(5 * time.Second)
 			}
+			m.rememberModel(m.models[m.cursor]) // marked again next time
 			m.state = stateChat
 			m.focusMode = "textarea"
 			m.selectedMsg = -1

@@ -63,6 +63,19 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "kMGTPE"[exp])
 }
 
+// barStyles keeps the bar styles by colour. There are only a few colours and
+// they never change, so each style is built once.
+var barStyles = map[lipgloss.Color]lipgloss.Style{}
+
+func barStyle(c lipgloss.Color) lipgloss.Style {
+	if s, ok := barStyles[c]; ok {
+		return s
+	}
+	s := lipgloss.NewStyle().Foreground(c)
+	barStyles[c] = s
+	return s
+}
+
 // colorBar draws a bar of the given width: filled cells in color, the rest grey.
 func colorBar(frac float64, width int, color lipgloss.Color) string {
 	if frac < 0 {
@@ -72,8 +85,8 @@ func colorBar(frac float64, width int, color lipgloss.Color) string {
 		frac = 1
 	}
 	filled := int(frac * float64(width))
-	return lipgloss.NewStyle().Foreground(color).Render(strings.Repeat("█", filled)) +
-		lipgloss.NewStyle().Foreground(colorGray).Render(strings.Repeat("░", width-filled))
+	return barStyle(color).Render(strings.Repeat("█", filled)) +
+		barEmptyStyle.Render(strings.Repeat("░", width-filled))
 }
 
 func progressBar(frac float64, width int) string {
