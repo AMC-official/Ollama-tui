@@ -55,7 +55,6 @@ type model struct {
 	ollamaCmd        *exec.Cmd
 	ollamaMissing    bool
 	errText          string
-	keepServer       bool
 	err              error
 	streamChan       chan OllamaGenerateRes
 	cancelStream     context.CancelFunc
@@ -95,7 +94,8 @@ type model struct {
 	pullSuccess      bool
 	expInput         textinput.Model // search box of the library explorer
 	expTyping        bool            // typing in the explorer search box?
-	exitState        state           // screen to go back to after the exit question is answered no
+	exitState        state           // screen to go back to when the quit is cancelled
+	exitConsole      bool            // the console was open when the quit was asked
 	expDesc          bool            // showing the full description of the marked model?
 	expDescName      string          // model whose description the d screen shows
 	expDescText      string          // that description, whole
@@ -145,16 +145,20 @@ type model struct {
 	ccStart          time.Time
 	ccFirst          time.Time
 	ccUsage          *UsageInfo
-	ccTokens         []string   // the streamed chunks of the :chat reply, one per token (tokenize.go)
-	plainTokens      bool       // :colors off: no yellow/green token colours
-	seenImages       []imageRef // where the pictures sent in this run came from (imageview_ui.go)
-	showStats        bool       // CPU / RAM / GPU percentages in the header (Alt+H)
-	compactHinted    bool       // the ":compact" hint was already shown in this chat
-	budgetWarned     bool       // the cost note was already shown in this run
-	approveCalls     []ToolCall // tool calls that wait for a y/n answer
-	approveScroll    int        // first change line shown on the approval screen
-	writeApproved    bool       // the user said y: this batch may change files
-	statsGen         int        // identifies the running stats ticker
+	ccTokens         []string        // the streamed chunks of the :chat reply, one per token (tokenize.go)
+	plainTokens      bool            // :colors off: no yellow/green token colours
+	seenImages       []imageRef      // where the pictures sent in this run came from (imageview_ui.go)
+	showShortcuts    bool            // the Ctrl+H shortcut cheatsheet is open over the chat
+	shortcutsScroll  int             // first cheatsheet line shown (0 = top)
+	showStats        bool            // CPU / RAM / GPU percentages in the header (Alt+H)
+	compactHinted    bool            // the ":compact" hint was already shown in this chat
+	budgetWarned     bool            // the cost note was already shown in this run
+	approveCalls     []ToolCall      // the tool calls that wait for the user
+	approveChanges   []pendingChange // one row per file the model wants to change
+	approveCursor    int             // the marked row of the file list
+	approveDiff      bool            // one file's change is open, not the list
+	approveScroll    int             // first change line shown under a diff
+	statsGen         int             // identifies the running stats ticker
 	haveStats        bool
 	stats            SystemStats
 	cpuPrev          cpuTimes

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"path/filepath"
 	"strings"
@@ -85,23 +86,15 @@ func (m model) renderScrollableList(items []string, cursor int, maxHeight int) s
 }
 
 // chatHelpText is the shortcut help line under the chat input, in
-// [LIST] and [CHAT] mode. keyHelp lays it out; at narrow widths it takes
-// more lines, which is why the window handler sizes the message area
-// with chatHelpLines below.
+// [LIST] and [CHAT] mode. It shows only the most used keys; the full
+// list is in the cheatsheet (Ctrl+H, see shortcutsView below). keyHelp
+// lays it out; at narrow widths it takes more lines, which is why the
+// window handler sizes the message area with chatHelpLines below.
 func (m model) chatHelpText() string {
 	if m.focusMode == "list" {
 		pairs := [][2]string{
-			{"w/z/s", "scroll"}, {"↑/↓", "select"}, {"C", "copy"}, {"T", "select text"},
-			{"R", "again"}, {"E", "edit question"},
-			{"/", "find"}, {"n/p", "next/prev match"},
-			{"N", "new"}, {"S", "switch"}, {"P", "settings"},
-			{"J", "save"}, {"B", "branch"}, {"Ctrl+O", "history"},
-		}
-		if m.supportsThinking {
-			pairs = append(pairs, [2]string{"Ctrl+T", "think"})
-		}
-		if m.supportsTools {
-			pairs = append(pairs, [2]string{"Ctrl+Y", "tools"})
+			{"w/z/s", "scroll"}, {"S", "switch"}, {"C", "copy"}, {"Tab", "for chat"},
+			{"Ctrl+H", "shortcuts"},
 		}
 		return aiLabelStyle.Render("[LIST]") + " " + keyHelp(pairs, m.pageInnerWidth())
 	}
@@ -110,18 +103,14 @@ func (m model) chatHelpText() string {
 		prefix = lipgloss.NewStyle().Foreground(colorYellow).Bold(true).Render(fmt.Sprintf("[%d Attached]", len(m.attachments))) + " "
 	}
 	pairs := [][2]string{
-		{"Ctrl+F", "attach file"}, {"Alt+Enter", "new line"}, {"Alt+C", "copy last"},
-		{"Ctrl+U", "snippets"}, {"PgUp/PgDn", "scroll"}, {"Tab", "for list"},
-	}
-	if len(m.attachments) > 0 {
-		pairs = append(pairs, [2]string{"Ctrl+L", "manage"})
+		{"Tab", "for list"},
 	}
 	if m.supportsThinking {
-		pairs = append(pairs, [2]string{"Ctrl+T", "think"}, [2]string{"Alt+T", "view thoughts"})
+		pairs = append(pairs, [2]string{"Alt+T", "view thoughts"})
 	}
-	if m.supportsTools {
-		pairs = append(pairs, [2]string{"Ctrl+Y", "for tooling mode"})
-	}
+	pairs = append(pairs,
+		[2]string{"Ctrl+F", "attach file"}, [2]string{"Alt+Enter", "new line"},
+		[2]string{"Ctrl+H", "shortcuts"})
 	return prefix + aiLabelStyle.Render("[CHAT]") + " " + keyHelp(pairs, m.pageInnerWidth())
 }
 
@@ -134,6 +123,293 @@ func (m model) chatHelpLines() int {
 		return 1
 	}
 	return strings.Count(m.chatHelpText(), "\n") + 1
+}
+
+// --- Ctrl+H cheatsheet ---
+
+// shortcutsText is the whole cheatsheet, one line per key. It is split
+// into sections so a wide window can put Chat and List side by side:
+// the first section is the Chat keys, the rest follow below it. The
+// order matches the old bottom bar, plus the keys it never showed.
+func (m model) shortcutsSections() [][]string {
+	chat := [][2]string{
+		{"Enter", "send"},
+		{"Alt+Enter / Ctrl+J", "new line"},
+		{"Tab / Esc", "list mode"},
+		{"Ctrl+F", "attach file"},
+		{"Ctrl+L", "manage attachments"},
+		{"Alt+C", "copy last answer"},
+		{"Ctrl+U", "snippets"},
+		{"PgUp/PgDn", "scroll"},
+		{"Alt+S", "stop reply"},
+		{"Ctrl+G", "console"},
+		{"Ctrl+H", "this cheatsheet"},
+		{"Ctrl+C", "quit (asks first)"},
+	}
+	if m.supportsThinking {
+		chat = append(chat,
+			[2]string{"Ctrl+T", "thinking on/off"},
+			[2]string{"Alt+T", "show thoughts"})
+	}
+	if m.supportsTools {
+		chat = append(chat, [2]string{"Ctrl+Y", "tools on/off"})
+	}
+	list := [][2]string{
+		{"Tab / Esc", "chat mode"},
+		{"w/z/s", "scroll"},
+		{"↑/↓ or j/k", "select message"},
+		{"C", "copy message"},
+		{"T", "select text"},
+		{"V", "view image"},
+		{"R", "ask again"},
+		{"E", "edit question"},
+		{"/", "find in chat"},
+		{"n/p", "next/prev match"},
+		{"N", "new chat"},
+		{"S", "switch model"},
+		{"P", "settings"},
+		{"J", "save chat"},
+		{"B", "branch here"},
+		{"Ctrl+O", "history"},
+		{":", "console"},
+		{"Ctrl+L", "manage attachments"},
+	}
+	if m.supportsThinking {
+		list = append(list, [2]string{"Ctrl+T", "thinking on/off"})
+	}
+	if m.supportsTools {
+		list = append(list, [2]string{"Ctrl+Y", "tools on/off"})
+	}
+	console := [][2]string{
+		{"Ctrl+G or :", "open console"},
+		{"Esc / Ctrl+G", "close console"},
+		{":help", "console commands"},
+		{"↑/↓", "command history"},
+		{"PgUp/PgDn", "scroll"},
+	}
+	toLines := func(title string, pairs [][2]string) []string {
+		lines := []string{aiLabelStyle.Render(title)}
+		for _, p := range pairs {
+			lines = append(lines, shortcutRow(p[0], p[1]))
+		}
+		return lines
+	}
+	return [][]string{
+		toLines("Chat mode", chat),
+		toLines("List mode", list),
+		toLines("Console", console),
+	}
+}
+
+// shortcutRow is one cheatsheet line: the key in cyan, the fixed spaces,
+// then what it does in grey.
+func shortcutRow(key, what string) string {
+	k := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(key)
+	pad := 18 - lipgloss.Width(k)
+	if pad < 1 {
+		pad = 1
+	}
+	return k + strings.Repeat(" ", pad) + lipgloss.NewStyle().Foreground(colorGray).Render(what)
+}
+
+// shortcutsVisibleRows is how many content lines fit inside the box at
+// the current window size: the box has a border, 2 padding lines and a
+// title line inside, plus the footer line, all kept inside the window
+// height. It never goes below 1, so a very short window still shows
+// the cheatsheet.
+func (m model) shortcutsVisibleRows() int {
+	if m.height <= 0 {
+		return 1
+	}
+	// height - box border (2) - padding (2) - title + gap (2) - footer (2)
+	rows := m.height - 8
+	if rows < 1 {
+		rows = 1
+	}
+	return rows
+}
+
+// shortcutsContent flattens the sections into one scrollable list and
+// keeps the two-column layout on wide windows: Chat on the left, List
+// beside it, Console below both. Narrow windows stack the sections.
+func (m model) shortcutsContent(width int) []string {
+	secs := m.shortcutsSections()
+	if width < 72 || len(secs) < 3 {
+		var out []string
+		for i, s := range secs {
+			if i > 0 {
+				out = append(out, "")
+			}
+			out = append(out, s...)
+		}
+		return out
+	}
+	// Two columns: Chat and List side by side, Console below.
+	left, right := secs[0], secs[1]
+	n := len(left)
+	if len(right) > n {
+		n = len(right)
+	}
+	colW := 0
+	for _, line := range append(append([]string{}, left...), right...) {
+		if w := lipgloss.Width(line); w > colW {
+			colW = w
+		}
+	}
+	var out []string
+	for i := 0; i < n; i++ {
+		l, r := "", ""
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		pad := colW - lipgloss.Width(l)
+		if pad < 2 {
+			pad = 2
+		}
+		out = append(out, l+strings.Repeat(" ", pad)+r)
+	}
+	out = append(out, "")
+	out = append(out, secs[2]...)
+	return out
+}
+
+// shortcutsView draws the cheatsheet modal: a bordered, padded box with
+// the title "Keyboard Shortcuts", centred in the window. The normal
+// chat stays behind it (the box takes no background of its own), the
+// content scrolls inside, and a footer line names the closing keys.
+// The size follows the window, so a resize re-centres and re-crops it.
+func (m model) shortcutsView() string {
+	w := m.width
+	if w < 20 {
+		w = 20
+	}
+	h := m.height
+	if h < 6 {
+		h = 6
+	}
+	innerW := w - 8
+	if innerW < 12 {
+		innerW = 12
+	}
+	if innerW > 84 {
+		innerW = 84
+	}
+	content := m.shortcutsContent(innerW)
+	visible := m.shortcutsVisibleRows()
+	start := m.shortcutsScroll
+	if start < 0 {
+		start = 0
+	}
+	maxStart := len(content) - visible
+	if maxStart < 0 {
+		maxStart = 0
+	}
+	if start > maxStart {
+		start = maxStart
+	}
+	end := start + visible
+	if end > len(content) {
+		end = len(content)
+	}
+	shown := content[start:end]
+	// Keep the box inside the window height on a very short terminal:
+	// the clamp below takes at most this many lines.
+	boxMax := h - 2
+	if boxMax < 3 {
+		boxMax = 3
+	}
+	title := aiLabelStyle.Render("Keyboard Shortcuts")
+	footer := grayText("Esc/Ctrl+H close")
+	rows := append([]string{title, ""}, shown...)
+	rows = append(rows, "", footer)
+	if len(rows) > boxMax {
+		// Drop content lines from the middle so the title, the footer
+		// and the border always stay on screen.
+		keepHead := 2
+		keepTail := boxMax - keepHead
+		if keepTail < 1 {
+			keepTail = 1
+		}
+		rows = append(rows[:keepHead:keepHead], rows[len(rows)-keepTail:]...)
+	}
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorGray).
+		Padding(1, 2).
+		Width(innerW).
+		Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	return m.clampToWindow(lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, box))
+}
+
+// updateShortcutsKey handles keys while the cheatsheet is open: Ctrl+H,
+// Esc or Enter close it, and the arrow and page keys scroll. Every
+// other key is swallowed, so typing cannot leak into the chat.
+func (m model) updateShortcutsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	content := m.shortcutsContent(m.shortcutsWidth())
+	visible := m.shortcutsVisibleRows()
+	maxStart := len(content) - visible
+	if maxStart < 0 {
+		maxStart = 0
+	}
+	switch msg.String() {
+	case "ctrl+h", "esc", "enter":
+		m.showShortcuts = false
+		m.shortcutsScroll = 0
+		return m, nil, true
+	case "up", "k":
+		if m.shortcutsScroll > 0 {
+			m.shortcutsScroll--
+		}
+	case "down", "j":
+		if m.shortcutsScroll < maxStart {
+			m.shortcutsScroll++
+		}
+	case "pgup":
+		m.shortcutsScroll -= visible
+		if m.shortcutsScroll < 0 {
+			m.shortcutsScroll = 0
+		}
+	case "pgdown":
+		m.shortcutsScroll += visible
+		if m.shortcutsScroll > maxStart {
+			m.shortcutsScroll = maxStart
+		}
+	case "home", "g":
+		m.shortcutsScroll = 0
+	case "end", "G":
+		m.shortcutsScroll = maxStart
+	case "ctrl+c":
+		// The quit question keeps its meaning, like everywhere else.
+		return m, nil, false
+	}
+	if m.shortcutsScroll < 0 {
+		m.shortcutsScroll = 0
+	}
+	if m.shortcutsScroll > maxStart {
+		m.shortcutsScroll = maxStart
+	}
+	return m, nil, true
+}
+
+// shortcutsWidth is the box width the cheatsheet uses at this window
+// size. updateShortcutsKey and shortcutsView must agree on it, or the
+// scroll range (and the stacked vs two-column choice) would differ.
+func (m model) shortcutsWidth() int {
+	w := m.width
+	if w < 20 {
+		w = 20
+	}
+	innerW := w - 8
+	if innerW < 12 {
+		innerW = 12
+	}
+	if innerW > 84 {
+		innerW = 84
+	}
+	return innerW
 }
 
 // trimTrailing removes the blanks at the end of every line, so a mouse
@@ -232,6 +508,9 @@ func (m *model) openSelectText(i int) {
 }
 
 func (m model) View() string {
+	if m.showShortcuts && m.state == stateChat {
+		return m.shortcutsView()
+	}
 	if m.console {
 		return m.consoleView()
 	}
@@ -249,7 +528,43 @@ func (m model) View() string {
 		return "\n  Connecting to Ollama and fetching models...\n"
 	}
 	if m.state == stateExiting {
-		return "\n  Do you want to stop the Ollama server? (y/n)\n"
+		title := "Stop the Ollama server?"
+		pairs := [][2]string{
+			{"y", "quit, stop it"},
+			{"n", "quit, leave it running"},
+			{"c/Esc", "cancel the quit"},
+		}
+		if m.ollamaCmd == nil {
+			// This run started no server (the error screen, for example),
+			// so there is nothing to stop: n keeps the app open, like c.
+			title = "Quit Ollama-TUI?"
+			pairs = [][2]string{
+				{"y", "yes, quit"},
+				{"n", "no, keep working"},
+				{"c/Esc", "cancel the quit"},
+			}
+		}
+		// The box takes the width of the page border minus the room for its
+		// own border, padding and margin, so it fits a narrow window.
+		width := m.pageInnerWidth() - 4
+		if width < 10 {
+			width = 10
+		}
+		rows := []string{aiLabelStyle.Render(title), ""}
+		// One answer per row: the labels stay short, and a wide window does
+		// not leave a long gap between the keys.
+		for _, p := range pairs {
+			rows = append(rows, keyHelp([][2]string{p}, width-4))
+		}
+		// The box matches the other borders of the app, so it belongs to the
+		// same screen and still stands apart from the chat behind it.
+		box := lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(colorGray).
+			Padding(1, 2).
+			Width(width).
+			Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+		return m.clampToWindow(lipgloss.NewStyle().Margin(1, 2).Render(box))
 	}
 
 	if m.state == stateResume {

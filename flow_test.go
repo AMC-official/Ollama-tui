@@ -237,9 +237,98 @@ func TestManualPullDiskSpaceCheck(t *testing.T) {
 	}
 }
 
+// The error screen asks the same question as Ctrl+C, on Esc and on Enter,
+// and c comes back to it. With no server of our own it still asks, with a
+// plain quit question, so Esc never ends the app on its own.
+func TestErrorScreenAsksBeforeItQuits(t *testing.T) {
+	withServer := func() model {
+		m := screenFitModel(80, 24)
+		m.state = stateError
+		m.errText = "you need to install Ollama CLI tools"
+		m.ollamaCmd = &exec.Cmd{Process: &os.Process{Pid: 4242}}
+		return m
+	}
+	for _, key := range []string{"esc", "enter"} {
+		m := withServer()
+		next, cmd := m.Update(keyMsg(key))
+		m2 := next.(model)
+		if m2.state != stateExiting {
+			t.Fatalf("%s on the error screen: state %v, want the quit question", key, m2.state)
+		}
+		if cmd != nil {
+			t.Errorf("%s on the error screen quit at once", key)
+		}
+		v := m2.View()
+		for _, want := range []string{"Stop the Ollama server?", "quit, leave it running", "cancel the quit"} {
+			if !strings.Contains(v, want) {
+				t.Errorf("%s on the error screen: view has no %q:\n%s", key, want, v)
+			}
+		}
+		// c goes back to the error screen, with the text still there.
+		next, _ = m2.Update(keyMsg("c"))
+		m3 := next.(model)
+		if m3.state != stateError || m3.errText != m.errText {
+			t.Errorf("%s then c: state %v, error text %q", key, m3.state, m3.errText)
+		}
+		// n quits and leaves the server running.
+		next, cmd = m2.Update(keyMsg("n"))
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("%s then n: want quit, got %v", key, cmd)
+		}
+	}
+	// No server of our own: the question is still there, in a border, and y
+	// quits.
+	m := screenFitModel(80, 24)
+	m.state = stateError
+	m.errText = "you need to install Ollama CLI tools"
+	next, cmd := m.Update(keyMsg("esc"))
+	m2 := next.(model)
+	if m2.state != stateExiting || cmd != nil {
+		t.Fatalf("error screen, no server: state %v cmd %v, want the quit question", m2.state, cmd)
+	}
+	v := m2.View()
+	for _, want := range []string{"Quit Ollama-TUI?", "cancel the quit", "╭", "╰"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("error screen, no server: view has no %q:\n%s", want, v)
+		}
+	}
+	next, cmd = m2.Update(keyMsg("y"))
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Errorf("error screen, no server: y did not quit, got %v", cmd)
+	}
+}
+
+// The quit question fits a narrow window: no line is wider than the screen,
+// the box has a plain border, and all three answers are there.
+func TestQuitBoxFitsANarrowWindow(t *testing.T) {
+	for _, withServer := range []bool{true, false} {
+		m := screenFitModel(40, 12)
+		m.state = stateChat
+		if withServer {
+			m.ollamaCmd = &exec.Cmd{Process: &os.Process{Pid: 4242}}
+		}
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+		v := next.(model).View()
+		if lines := strings.Count(v, "\n") + 1; lines > 12 {
+			t.Errorf("server=%v: %d lines on a 12 line window:\n%s", withServer, lines, v)
+		}
+		for _, line := range strings.Split(v, "\n") {
+			if w := lipgloss.Width(line); w > 40 {
+				t.Errorf("server=%v: a line is %d wide on a 40 wide window:\n%s", withServer, w, v)
+			}
+		}
+		for _, want := range []string{"╭", "╰", "n ", "c/Esc"} {
+			if !strings.Contains(v, want) {
+				t.Errorf("server=%v: view has no %q:\n%s", withServer, want, v)
+			}
+		}
+	}
+}
+
 // Ctrl+C must ask about stopping the server the app started, on every
-// screen, and answering no must return to that screen. With no server of
-// our own there is nothing to ask.
+// screen. n leaves the server running and quits, c and Esc cancel the
+// quit and come back to that screen. With no server of our own the app
+// still asks the plain quit question, so the key never ends it on its own.
 func TestCtrlCAsksToStopServerOnEveryScreen(t *testing.T) {
 	states := []state{stateSelectModel, stateChat, stateHistory, stateSettings,
 		stateFileAttach, stateAttachmentList, stateHostInput, stateModelPull,
@@ -251,23 +340,59 @@ func TestCtrlCAsksToStopServerOnEveryScreen(t *testing.T) {
 		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 		m2 := next.(model)
 		if m2.state != stateExiting {
-			t.Errorf("ctrl+c on state %v: want exiting question, got %v", st, m2.state)
+			t.Fatalf("ctrl+c on state %v: want exiting question, got %v", st, m2.state)
 		}
-		next, _ = m2.Update(keyMsg("n"))
-		m3 := next.(model)
-		if m3.state != st {
-			t.Errorf("ctrl+c then n on state %v: want back to %v, got %v", st, st, m3.state)
+		v := m2.View()
+		if !strings.Contains(v, "Stop the Ollama server?") ||
+			!strings.Contains(v, "quit, leave it running") ||
+			!strings.Contains(v, "cancel the quit") {
+			t.Errorf("exit question on state %v does not show all three answers:\n%s", st, v)
+		}
+		for _, edge := range []string{"╭", "╰"} {
+			if !strings.Contains(v, edge) {
+				t.Errorf("exit question on state %v is not in a border (%q missing):\n%s", st, edge, v)
+			}
+		}
+		// c and Esc cancel the quit and go back to the same screen.
+		for _, key := range []string{"c", "esc"} {
+			next, _ = m2.Update(keyMsg(key))
+			m3 := next.(model)
+			if m3.state != st {
+				t.Errorf("ctrl+c then %s on state %v: want back to %v, got %v", key, st, st, m3.state)
+			}
+		}
+		// n quits and leaves the server running.
+		next, cmd := m2.Update(keyMsg("n"))
+		if next.(model).state != stateExiting {
+			t.Errorf("ctrl+c then n on state %v: want still exiting, got %v", st, next.(model).state)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("ctrl+c then n on state %v: want quit, got %v", st, cmd)
 		}
 	}
-	// No server started by us: quit at once, no question.
+	// No server started by us: the key still asks, so Ctrl+C never ends the
+	// app on its own, and y quits from the question.
 	m := screenFitModel(80, 24)
 	m.state = stateSelectModel
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	if next.(model).state == stateExiting {
-		t.Error("ctrl+c with no server of our own asked the exit question")
+	m2 := next.(model)
+	if m2.state != stateExiting {
+		t.Fatalf("ctrl+c with no server: state %v, want the quit question", m2.state)
 	}
-	if cmd == nil {
-		t.Error("ctrl+c with no server of our own did not quit")
+	if cmd != nil {
+		t.Error("ctrl+c with no server quit at once")
+	}
+	if v := m2.View(); !strings.Contains(v, "Quit Ollama-TUI?") || !strings.Contains(v, "cancel the quit") {
+		t.Errorf("ctrl+c with no server: wrong question:\n%s", v)
+	}
+	// n is the no answer: with no server to stop it keeps the app open.
+	next, cmd = m2.Update(keyMsg("n"))
+	if next.(model).state != stateSelectModel || cmd != nil {
+		t.Errorf("ctrl+c with no server then n: state %v cmd %v, want the app still open", next.(model).state, cmd)
+	}
+	next, cmd = m2.Update(keyMsg("y"))
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Errorf("ctrl+c with no server then y: want quit, got %v", cmd)
 	}
 	// The console counts too, and closes first.
 	m = screenFitModel(80, 24)
@@ -275,7 +400,7 @@ func TestCtrlCAsksToStopServerOnEveryScreen(t *testing.T) {
 	m.console = true
 	m.ollamaCmd = &exec.Cmd{Process: &os.Process{Pid: 4242}}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	m2 := next.(model)
+	m2 = next.(model)
 	if m2.state != stateExiting || m2.console {
 		t.Errorf("ctrl+c in console: state %v console %v, want exiting, console closed", m2.state, m2.console)
 	}

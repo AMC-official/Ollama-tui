@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	"reflect"
 	"strings"
@@ -42,6 +43,47 @@ func TestKonamiStep(t *testing.T) {
 	}
 	if p, swallow, _ := konamiStep(0, "b"); p != 0 || swallow {
 		t.Error("typing b normally must stay untouched")
+	}
+}
+
+// A reply can be typed while it is still being generated. Enter keeps the
+// text and starts no second reply.
+func TestTypeWhileTheReplyGenerates(t *testing.T) {
+	ch := make(chan OllamaGenerateRes)
+	m := model{
+		state:               stateChat,
+		focusMode:           "textarea",
+		textarea:            textarea.New(),
+		isThinking:          true,
+		streamChan:          ch,
+		cancelStream:        func() {},
+		messages:            []ChatMessage{{Role: "AI", Content: "partial"}},
+		liveBuilder:         &strings.Builder{},
+		liveThinkingBuilder: &strings.Builder{},
+		autoScroll:          true,
+	}
+	m.textarea.Focus()
+	for _, r := range "hello" {
+		next, _ := m.Update(keyMsg(string(r)))
+		m = next.(model)
+	}
+	if got := m.textarea.Value(); got != "hello" {
+		t.Errorf("the text typed during a reply is %q, want \"hello\"", got)
+	}
+	if len(m.messages) != 1 {
+		t.Fatalf("typing must not add a message, got %d", len(m.messages))
+	}
+
+	next, _ := m.Update(keyMsg("enter"))
+	m = next.(model)
+	if got := m.textarea.Value(); got != "hello" {
+		t.Errorf("Enter during a reply must keep the text, got %q", got)
+	}
+	if len(m.messages) != 1 || m.streamChan != ch || !m.isThinking {
+		t.Error("Enter during a reply must not send or stop anything")
+	}
+	if !strings.Contains(m.statusMsg, "Press Enter again") {
+		t.Errorf("the status should say the text is kept, got %q", m.statusMsg)
 	}
 }
 

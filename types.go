@@ -299,4 +299,8 @@ var (
 	selectedUserLabelStyle = lipgloss.NewStyle().Background(colorCyan).Foreground(lipgloss.Color("0")).Bold(true)
 	selectedAILabelStyle   = lipgloss.NewStyle().Background(colorPurple).Foreground(lipgloss.Color("0")).Bold(true)
 	selectedNoteLabelStyle = lipgloss.NewStyle().Background(colorGray).Foreground(lipgloss.Color("0")).Bold(true)
+	// Find highlights in the chat: every match is yellow, the matches in
+	// the message the count points at are yellow on black and bold.
+	findHitStyle     = lipgloss.NewStyle().Foreground(colorYellow).Bold(true)
+	findCurrentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(colorYellow).Bold(true)
 )

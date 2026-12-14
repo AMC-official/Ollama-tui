@@ -9,6 +9,64 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// askExit shows the quit question and remembers the screen to come back to
+// when the user cancels. It closes the console so the question is visible,
+// and takes the focus off every input box.
+func (m model) askExit() model {
+	m.exitState = m.state
+	m.exitConsole = m.console
+	m.console = false
+	m.showShortcuts = false
+	m.shortcutsScroll = 0
+	m.state = stateExiting
+	m.textarea.Blur()
+	m.promptInput.Blur()
+	m.fileInput.Blur()
+	m.hostInput.Blur()
+	m.expInput.Blur()
+	return m
+}
+
+// updateKeyCtrlC cancels a running download and asks how to quit, on every
+// screen. The key never quits on its own: a stopped server or a lost chat is
+// too big a loss for one key press. When this run started no server, the
+// question is the plain "Quit Ollama-TUI?" one, with y and c.
+func (m model) updateKeyCtrlC() (tea.Model, tea.Cmd, bool) {
+	if m.pullCancel != nil {
+		m.pullCancel()
+		m.pullCancel = nil
+		m.pullChan = nil // ignore anything still in flight
+		if m.state == stateModelPull && m.pullStep == pullDownloading {
+			// The quit can still be cancelled, so show the download screen
+			// again in a state the user can read, not a frozen bar.
+			m.pullStep = pullInput
+			m.pullErr = "Download cancelled. What was already downloaded is kept and resumes next time."
+			m.focusPull()
+		}
+	}
+	return m.askExit(), nil, true
+}
+
+// cancelExit puts back the screen the quit question was asked on, with its
+// input box active again. An open console comes back too.
+func (m model) cancelExit() model {
+	m.state = m.exitState
+	m.console = m.exitConsole
+	if m.console {
+		return m
+	}
+	if m.exitState == stateChat {
+		m.textarea.Focus()
+	}
+	if m.expTyping {
+		m.expInput.Focus()
+	}
+	if m.state == stateModelPull && m.pullStep == pullInput {
+		m.focusPull()
+	}
+	return m
+}
+
 // updateKeyA handles the key prelude (Error screen, Ctrl+C, console,
 // exit question) and the host input, file attach, attachment list,
 // settings, history, API keys, explorer and model pull screens. It
@@ -18,12 +76,8 @@ import (
 func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, bool) {
 	if m.state == stateError {
 		if msg.String() == "ctrl+c" {
-			if m.ollamaCmd != nil {
-				m.exitState = stateError
-				m.state = stateExiting
-				return m, nil, true
-			}
-			return m, tea.Quit, true
+			// Ctrl+C has its own handler below, on this screen too.
+			return m.updateKeyCtrlC()
 		}
 		if msg.String() == "r" || msg.String() == "R" {
 			// Try again: this starts Ollama when it is installed, and loads
@@ -36,35 +90,26 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 			return m, (&m).reloadModels(), true
 		}
 		if msg.String() == "enter" || msg.String() == "esc" {
-			if !m.keepServer {
-				stopOllama(m.ollamaCmd)
-			}
-			return m, tea.Quit, true
+			// The same question as Ctrl+C, so Esc never stops a server this
+			// run started without the user's choice. With no server of our
+			// own the question has two answers: y quits, c and Esc stay.
+			return m.askExit(), nil, true
 		}
 		return m, nil, true
 	}
 
-	if msg.String() == "ctrl+c" {
-		m.console = false // so the exit question below is visible
-		if m.pullCancel != nil {
-			m.pullCancel()
-		}
-		// Ask about stopping the server whenever this app started one,
-		// on every screen and in the console. With no server of our own
-		// there is nothing to ask, so quit at once.
-		if m.ollamaCmd != nil {
-			m.exitState = m.state
-			m.state = stateExiting
-			m.textarea.Blur()
-			m.promptInput.Blur()
-			m.fileInput.Blur()
-			m.hostInput.Blur()
-			m.expInput.Blur()
-		} else {
-			return m, tea.Quit, true
-		}
+	if msg.String() == "ctrl+c" && m.state != stateExiting {
+		return m.updateKeyCtrlC()
 	}
 
+	// Cheatsheet (Ctrl+H) over the chat: scroll it, close it, and swallow
+	// every other key so nothing leaks into the input box. Ctrl+C above
+	// still asks before quitting, so it is not swallowed here.
+	if m.showShortcuts && m.state == stateChat {
+		if next, cmd, handled := m.updateShortcutsKey(msg); handled {
+			return next, cmd, true
+		}
+	}
 	// One message, full screen, in plain text: the terminal's own selection
 	// copies just the part the user wants.
 	if m.state == stateSelectText {
@@ -88,6 +133,13 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 		return m, nil, true
 	}
 
+	// Ctrl+H opens the cheatsheet in the chat (both modes). On the model
+	// screen it keeps its host meaning (input_chat.go case ctrl+h).
+	if msg.String() == "ctrl+h" && m.state == stateChat && !m.console {
+		m.showShortcuts = true
+		m.shortcutsScroll = 0
+		return m, nil, true
+	}
 	// Ctrl+G opens the console from anywhere.
 	if msg.String() == "ctrl+g" && !m.console && m.state != stateExiting {
 		m.openConsole()
@@ -103,19 +155,21 @@ func (m model) updateKeyA(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd, b
 		return m, consoleCmd, true
 	}
 	if m.state == stateExiting {
-		if msg.String() == "y" || msg.String() == "Y" {
+		switch msg.String() {
+		case "y", "Y":
+			// Stop the server this run started, then leave.
 			stopOllama(m.ollamaCmd)
 			return m, tea.Quit, true
-		}
-		if msg.String() == "n" || msg.String() == "N" || msg.String() == "esc" {
-			m.state = m.exitState // not quitting: go back where we were
-			if m.exitState == stateChat {
-				m.textarea.Focus()
+		case "n", "N":
+			if m.ollamaCmd == nil {
+				// No server of this run: "no" to the quit question keeps
+				// the app open, like c.
+				return m.cancelExit(), nil, true
 			}
-			if m.expTyping {
-				m.expInput.Focus()
-			}
-			return m, nil, true
+			// Leave the server running in the background, and still leave.
+			return m, tea.Quit, true
+		case "c", "C", "esc":
+			return m.cancelExit(), nil, true
 		}
 		return m, nil, true
 	}

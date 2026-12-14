@@ -146,6 +146,10 @@ func (m *model) findInChat() {
 	}
 	if len(m.searchHits) == 0 {
 		m.searchPos = -1
+		// Draw again even when nothing matches: the marks of the old term
+		// are still on screen, and deleting the last letter must remove
+		// them too.
+		m.updateViewport()
 		return
 	}
 	from := m.selectedMsg
@@ -675,10 +679,17 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		if m.focusMode == "textarea" && !m.isThinking {
+		// The text box takes keys while a reply streams in too, so the next
+		// question can be typed now. The screens that leave the chat keep
+		// waiting, because a late chunk would land on them.
+		if m.focusMode == "textarea" {
 			var cmd tea.Cmd
 
 			if msg.String() == "ctrl+f" {
+				if m.isThinking {
+					cmds = append(cmds, m.setBusyStatus())
+					return m, tea.Batch(cmds...)
+				}
 				m.state = stateFileAttach
 				m.swapIndex = -1
 				m.textarea.Blur()
@@ -686,6 +697,10 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if msg.String() == "ctrl+l" {
+				if m.isThinking {
+					cmds = append(cmds, m.setBusyStatus())
+					return m, tea.Batch(cmds...)
+				}
 				if len(m.attachments) > 0 {
 					m.state = stateAttachmentList
 					m.attachCursor = 0
@@ -702,6 +717,13 @@ func (m model) updateKeyB(msg tea.KeyMsg, cmds []tea.Cmd) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			if msg.String() == "enter" {
+				if m.isThinking {
+					// The text stays in the box, so Enter sends it later.
+					m.statusMsg = "Your text is kept. Press Enter again when the reply ends."
+					m.statusIsError = false
+					cmds = append(cmds, clearStatusCmd(4*time.Second))
+					return m, tea.Batch(cmds...)
+				}
 				userPrompt := strings.TrimSpace(m.textarea.Value())
 				if userPrompt == "" {
 					return m, nil

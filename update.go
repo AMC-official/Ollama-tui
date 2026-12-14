@@ -114,8 +114,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ollamaMissingMsg:
 		m.state = stateError
-		m.errText = "you need to install Ollama CLI tools\n\nGet it at: https://ollama.com/\n\nPress r to try again, Esc to quit."
-		m.keepServer = false
+		m.errText = "you need to install Ollama CLI tools\n\nGet it at: https://ollama.com/\n\nPress r to try again, Esc to quit (it asks first)."
 
 	case noModelsMsg:
 		m.listError = ""

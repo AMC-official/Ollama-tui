@@ -87,6 +87,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Markdown Rendering:** Replies, and your own messages, are rendered natively in the terminal (`**bold**`, `` `code` ``, lists, code blocks...).
 * **Multi-line messages:** `Alt+Enter` or `Ctrl+J` adds a new line, `Enter` sends.
 * **Cancelable Streams:** Stop the AI mid-generation with `Alt+S` if it starts yapping too much.
+* **Type while the reply comes in:** the input box takes keys during generation, so the next message is ready before the reply ends. `Enter` then says the text is kept; press it again when the reply ends to send it. `Ctrl+F` and `Ctrl+L` wait, because they open another screen.
 * **Generation Timer:** A live "waiting for the model" counter while a model loads, and the total time shown under every reply.
 * **Thinking Viewer:** Press `Alt+T` to see the model's chain-of-thought (gray italic text) before the final response.
 * **Branching:** Go back in time, pick a past message, and branch the conversation like ChatGPT.
@@ -95,7 +96,7 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 * **Vim-Style Navigation:** Use `Tab` to toggle between typing and "List Mode" to scroll and select messages.
 * **Clipboard Integration:** Copy selected AI responses directly to your system clipboard, or press `Alt+C` in chat to copy the newest answer at once.
 * **Scroll the chat:** `PgUp` and `PgDn` page through older messages. While you read, new text does not pull the view down, and a `↓ New messages` line shows that it arrived. At the bottom the view follows the reply again.
-* **Find in the chat:** in List Mode, press `/`, type a word and press `Enter`. `n` and `p` jump to the next and previous message that holds it, and `Esc` clears the find.
+* **Find in the chat:** in List Mode, press `/`, type a word and press `Enter`. Every match is marked in yellow; the matches in the message the count points at are yellow on black. `n` and `p` jump to the next and previous message and move the strong mark with them, and `Esc` clears the find.
 * **Select part of a message:** `Shift+T` in List Mode shows the marked message alone in plain text, with no markdown and no frame, so your terminal's own mouse selection copies just the text, without border characters or trailing blanks. Arrows, `PgUp`/`PgDn` and `Home`/`End` move through it; `Esc` or `Enter` goes back.
 * **Regenerate and edit:** in List Mode, `R` asks your last question again (the old answer is dropped), and `E` puts your last question back in the input box so you can change it and send it again.
 * **Tokens under each reply:** every answer shows how long it took and, when the server reports them, how many tokens went in and out and the speed in tokens per second.
@@ -105,12 +106,17 @@ Born out of a desire to ditch heavy Electron apps and web browsers, **Ollama-TUI
 
 When the model supports tool calling, the AI can use these tools. They are **off by default**: press `Ctrl+Y` to turn them on for the chat, and `Ctrl+Y` again to turn them off. They all run locally on your machine and are read-only:
 
+Every tool has a strict JSON schema: each parameter has an explicit type, a description with an example, and the `required` list names the fields the model must send. Optional fields say what happens when they are left out. Small models follow these schemas much better than loose ones. While tooling is on, the app also adds a short numbered rule list to the system prompt, after your own system prompt.
+
 | Tool | What it does |
 | --- | --- |
 | `calculate` | Exact math (`+ - * / % ^`, parentheses, `pi`, `e`, `sqrt`, `abs`, `round`, `floor`, `ceil`), so small models stop guessing at arithmetic |
 | `get_current_time` | Current date and time on your computer, optionally in another time zone |
 | `list_files` | Lists files and folders, limited to the folder you started Ollama-TUI in |
 | `read_file` | Reads a text file (first 20,000 characters), limited to the same folder |
+| `get_file_metadata` | Shows the size in bytes, the modification date and the creation date of one file (Windows reports the creation date; other systems say it is not reported). Use it to check whether a file is too large to read |
+| `grep_search` | Finds one exact text in the text files of a folder and its subfolders. Returns `file:line: text`, at most 20 matches, so a big project cannot fill the context |
+| `browse_dirs` | Lists only the folders inside a folder, one or two levels deep, so the AI can walk the tree before it writes. The start folder is the root: no path goes above it and symlinks are never followed |
 
 File tools never show hidden files or folders (like `.env` or `.ssh`), refuse paths outside the start folder (also through symlinks), and reject binary files. Each answer may use up to 5 rounds of tool calls.
 
@@ -122,9 +128,23 @@ These tools change files, so they are **off by default**. Turn them on in the co
 | --- | --- |
 | `write_file` | Creates a text file, or replaces the whole text of one. Missing folders on the way are made |
 | `edit_file` | Replaces one exact piece of text in a file with another |
+| `append_file` | Adds text to the end of an existing file and keeps the old text. A new file is refused: `write_file` makes one |
 | `make_dir` | Creates a folder, with any missing parent folders |
+| `trash_file` | Moves a file to the `.trash/` folder in the start folder. It is never deleted: the new name has a timestamp (`main.go.20261213_1330.bak`) and the file can be put back by hand |
 
-They stay in the folder you started Ollama-TUI in, refuse hidden files and folders and symlinks, and never write more than 1 MB at a time. Every answer that asks for a change **stops first**: the app lists the files and the change (lines marked `-` in red and `+` in green) and waits. A long change scrolls with `↑/↓`, `PgUp/PgDn`, `Home/End` (or `j/k`, `g/G`), so nothing is cut off on a small window. `y` allows it, `n` or `Esc` refuses, and the model is told that it was refused. Nothing is written without your `y`.
+They stay in the folder you started Ollama-TUI in, refuse hidden files and folders and symlinks, and never write more than 1 MB at a time. `trash_file` also refuses folders, the `.trash/` folder itself, a `.trash/` that is not a plain folder, and files larger than 1 MB. Every answer that asks for a change **stops first** at a staging list: one file on each line, marked `[WRITE]`, `[EDIT]`, `[APPEND]`, `[MKDIR]` or `[TRASH]`. Nothing is written until you answer.
+
+| Key | What it does |
+|---|---|
+| `↑/↓` (or `j/k`) | Move the mark in the list |
+| `Enter` / `Space` | Mark the file with `[x]`, or unmark it |
+| `s` | Mark every file at once, or clear every mark when all are marked. Long lists need no manual marking |
+| `d` | Show that file's change: lines marked `-` in red and `+` in green |
+| `a` / `y` | Accept every file in the list |
+| `c` | Accept only the files marked `[x]` |
+| `r` / `n` / `Esc` | Refuse the whole list |
+
+In the change view, `↑/↓`, `PgUp/PgDn`, `Home/End` and `g/G` scroll, and `Enter` or `Esc` goes back to the list. A `trash_file` call shows a warning instead of a diff: `Warning: This file will be moved to .trash/. It can be restored manually.` A long list or a long change scrolls, so nothing is cut off on a small window. A file that cannot work (a path outside the folder, a hidden name, missing text) is marked with `!`. A second change to the same path replaces the first, so the last request is the one you see and write. The model is told which files were refused.
 
 ### 📎 Attachments
 
@@ -290,7 +310,8 @@ Ollama-TUI uses a modal interface. You are either in Chat Mode (typing) or List 
 | Shift + B | List | Branch the chat from the selected message |
 | Ctrl + O | List | Open the Chat History browser |
 | Shift + V | List, Attachment Manager | View the selected image (or the newest one of the chat) |
-| Ctrl + C | Any | Exit app (offers to stop the Ollama server if Ollama-TUI started it) |
+| Ctrl + C | Any | Always ask first, in a plain border, then exit: `y` stops the server and quits, `n` leaves it running and quits, `c` or `Esc` cancels the quit. With no server of this run the question is `Quit Ollama-TUI?`: `y` quits, `n`, `c` or `Esc` keeps the app open |
+| Esc / Enter | Error screen | Quit: the app asks first, with the same `y` / `n` / `c` answers |
 | Ctrl + G | Any | Open or close the console |
 | : | List, Model selection | Open the console |
 | Alt + H | Chat | Show or hide CPU / RAM / GPU percentages in the header |
@@ -367,7 +388,7 @@ Type a command and press Enter (the leading `:` is optional, `Up`/`Down` recall 
 | `:set [key value]` | Show or change `temp`, `top_p`, `top_k` or `ctx` (`default` clears one). Saved like the Settings screen, with the same limits |
 | `:system [text]` | Show, set or clear (`:system clear`) the system prompt |
 | `:limits [on\|off]` | Size caps for attachments, files read by tools and calculator expressions. On by default; `:limits off` turns them off for this run, `:limits on` turns them back on, `:limits` alone shows the state |
-| `:writes [on\|off]` | Experimental: let the model create and edit files and folders in the start folder. Off by default; every change waits for a `y`. `:writes` alone shows the state |
+| `:writes [on\|off]` | Experimental: let the model create and edit files and folders in the start folder, and move files to `.trash/`. Off by default; every change waits for a `y`. `:writes` alone shows the state |
 | `:models [text]` | List the models, optionally only those containing `text` |
 | `:show [model]` | Details about a model: family, size, quantization, context length, capabilities |
 | `:ps` | Models currently loaded in memory (Ollama) |

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func clearStatusCmd(d time.Duration) tea.Cmd {
@@ -197,10 +198,227 @@ func grayText(s string) string {
 type renderSig struct {
 	role, tool, content, thinking, usage, elapsed string
 	calls                                         int
+	findTerm                                      string
+	findCurrent                                   bool
 }
 
 func sigOf(msg ChatMessage) renderSig {
-	return renderSig{msg.Role, msg.ToolName, msg.Content, msg.Thinking, msg.Usage, msg.Elapsed, len(msg.ToolCalls)}
+	return renderSig{role: msg.Role, tool: msg.ToolName, content: msg.Content, thinking: msg.Thinking, usage: msg.Usage, elapsed: msg.Elapsed, calls: len(msg.ToolCalls)}
+}
+
+// sigFor adds the find state to a message signature, so changing the term
+// or stepping to another match redraws only the messages whose highlight
+// changed. current is true for the message the count points at.
+func (m model) sigFor(msg ChatMessage, i int) renderSig {
+	sig := sigOf(msg)
+	term := strings.TrimSpace(m.searchTerm)
+	if term != "" && m.searchPos >= 0 && m.searchPos < len(m.searchHits) && m.searchHits[m.searchPos] == i {
+		sig.findTerm = term
+		sig.findCurrent = true
+		return sig
+	}
+	if term != "" && strings.Contains(strings.ToLower(msg.Content), strings.ToLower(term)) {
+		sig.findTerm = term
+	}
+	return sig
+}
+
+// findSeg is one piece of a rendered line while the find mark is put in:
+// either a whole escape sequence (copied as it is, never matched) or one
+// visible rune (raw is that rune's text). vis numbers the visible runes;
+// match says the rune belongs to a copy of the find term.
+type findSeg struct {
+	raw   string
+	esc   bool
+	r     rune
+	vis   int
+	match bool
+}
+
+// highlightFind marks every case-insensitive copy of term in one rendered
+// line. The line is already styled (markdown), so escape sequences are
+// copied as they are and only visible text is matched. A match may cover
+// parts of several styled runs, so matching runs over the visible text
+// with the codes as invisible holes, not over the raw line.
+//
+// Styles survive the mark: the codes that were open before the match are
+// sent again after the closing reset, so the rest of a bold, code or link
+// run keeps its look. If a style change falls inside a match, the mark
+// style is opened again after it, so the rest of the match stays marked.
+func highlightFind(s, term string, current bool) string {
+	if term == "" || s == "" {
+		return s
+	}
+	style := findHitStyle
+	if current {
+		style = findCurrentStyle
+	}
+	// The opening codes come from rendering one letter and taking it out:
+	// the codes are what stands before the letter.
+	marked := style.Render("A")
+	cut := strings.Index(marked, "A")
+	if cut < 0 {
+		return s // no colour on this terminal: nothing to add
+	}
+	open := marked[:cut]
+	terms := []rune(term)
+
+	// Split the line into escape sequences and single visible runes.
+	var segs []findSeg
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			segs = append(segs, findSeg{raw: s[i:escEnd(s, i)], esc: true, vis: -1})
+			i += len(segs[len(segs)-1].raw)
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		segs = append(segs, findSeg{raw: s[i : i+size], r: r, vis: -1})
+		i += size
+	}
+	// Index of the visible runes (vis maps position to segment index).
+	var visOf []int
+	vi := -1
+	for k := range segs {
+		if !segs[k].esc {
+			vi++
+			segs[k].vis = vi
+			visOf = append(visOf, k)
+		}
+	}
+	// Find non-overlapping matches in the visible text.
+	found := false
+	for p := 0; p+len(terms) <= len(visOf); {
+		hit := true
+		for q := range terms {
+			if !equalFoldRune(segs[visOf[p+q]].r, terms[q]) {
+				hit = false
+				break
+			}
+		}
+		if !hit {
+			p++
+			continue
+		}
+		found = true
+		for q := range terms {
+			segs[visOf[p+q]].match = true
+		}
+		p += len(terms)
+	}
+	if !found {
+		return s
+	}
+
+	var b strings.Builder
+	active := "" // SGR codes opened so far, to restore after a match
+	for k, sg := range segs {
+		if sg.esc {
+			b.WriteString(sg.raw)
+			if strings.HasPrefix(sg.raw, "\x1b[") && strings.HasSuffix(sg.raw, "m") {
+				if p := strings.TrimSuffix(strings.TrimPrefix(sg.raw, "\x1b["), "m"); p == "" || p == "0" {
+					active = ""
+				} else {
+					active += sg.raw
+				}
+			}
+			// A style change inside a match (the last code of a run of
+			// codes) would switch the mark off: open it again.
+			if k+1 < len(segs) && !segs[k+1].esc && matchAround(segs, k) {
+				b.WriteString(open)
+			}
+			continue
+		}
+		if sg.match && !prevMatch(segs, k) {
+			b.WriteString(open)
+		}
+		b.WriteString(sg.raw)
+		if sg.match && !nextMatch(segs, k) {
+			b.WriteString("\x1b[0m")
+			b.WriteString(active)
+		}
+	}
+	return b.String()
+}
+
+// escEnd returns the index just past the escape sequence starting at i:
+// a CSI sequence (ESC [ ... letter), an OSC sequence (ESC ] ... BEL or
+// ESC \\), which is how terminal links are written, or a lone ESC with
+// at most one more byte. Copying the whole sequence matters: the match
+// scan must never look inside a link address and mark a word there.
+func escEnd(s string, i int) int {
+	end := i + 1
+	if end >= len(s) {
+		return end
+	}
+	switch s[end] {
+	case '[':
+		end++
+		for end < len(s) && !(s[end] >= '@' && s[end] <= '~') {
+			end++
+		}
+		if end < len(s) {
+			end++
+		}
+	case ']':
+		end++
+		for end < len(s) && s[end] != 0x07 && !(s[end] == 0x1b && end+1 < len(s) && s[end+1] == '\\') {
+			end++
+		}
+		if end < len(s) && s[end] == 0x07 {
+			end++
+		} else if end+1 < len(s) {
+			end += 2
+		}
+	default:
+		end++
+	}
+	return end
+}
+
+// equalFoldRune reports whether two runes are the same letter, ignoring
+// case. It folds by the simple case mapping, as strings.EqualFold does
+// for one rune at a time.
+func equalFoldRune(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	return foldSimple(a) == foldSimple(b)
+}
+
+func foldSimple(r rune) rune {
+	switch {
+	case r >= 'A' && r <= 'Z':
+		return r + ('a' - 'A')
+	case r >= 0xC0 && r <= 0xDE && r != 0xD7: // Latin-1 capitals, not the multiplication sign
+		return r + 0x20
+	}
+	return r
+}
+
+// prevMatch and nextMatch say whether the visible rune before/after
+// segment k belongs to a match. matchAround says whether a match covers
+// both sides of the codes at segment k, so the mark must be re-opened
+// after them.
+func prevMatch(segs []findSeg, k int) bool {
+	for j := k - 1; j >= 0; j-- {
+		if !segs[j].esc {
+			return segs[j].match
+		}
+	}
+	return false
+}
+
+func nextMatch(segs []findSeg, k int) bool {
+	for j := k + 1; j < len(segs); j++ {
+		if !segs[j].esc {
+			return segs[j].match
+		}
+	}
+	return false
+}
+
+func matchAround(segs []findSeg, k int) bool {
+	return prevMatch(segs, k) && nextMatch(segs, k)
 }
 
 // Optimized updateViewport with caching
@@ -242,10 +460,11 @@ func (m *model) updateViewport() {
 	// frame that changed nothing (a key press, a tick). Every message is
 	// checked, so a message that changes in the middle of the chat (the
 	// tool calls of an answer, for example) cannot leave an old line on
-	// screen.
+	// screen. The find term and the current match belong to the check,
+	// so stepping up and down redraws the old and the new highlight.
 	changed := false
 	for i, msg := range m.messages {
-		sig := sigOf(msg)
+		sig := m.sigFor(msg, i)
 		if len(m.renderedCache[i]) == 0 || sig != m.cacheSigs[i] {
 			m.renderedCache[i] = m.renderMessage(msg, i, textWidth)
 			m.cacheSigs[i] = sig
@@ -311,6 +530,17 @@ func isNoteMsg(msg ChatMessage) bool {
 
 func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 	isSelected := (i == m.selectedMsg && m.focusMode == "list")
+	// Find highlight for this message: the term, and whether the count
+	// (searchPos) points at this message right now.
+	findTerm := ""
+	findCurrent := false
+	if term := strings.TrimSpace(m.searchTerm); term != "" {
+		if m.searchPos >= 0 && m.searchPos < len(m.searchHits) && m.searchHits[m.searchPos] == i {
+			findTerm, findCurrent = term, true
+		} else if strings.Contains(strings.ToLower(msg.Content), strings.ToLower(term)) {
+			findTerm = term
+		}
+	}
 
 	pointer := "   "
 	if isSelected {
@@ -356,6 +586,11 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 			w = 10
 		}
 		lines := strings.Split(lipgloss.NewStyle().Width(w).Render(noteText), "\n")
+		if findTerm != "" {
+			for k := range lines {
+				lines[k] = highlightFind(lines[k], findTerm, findCurrent)
+			}
+		}
 		out := []string{styledLabel + " " + lines[0]}
 		indent := strings.Repeat(" ", labelWidth+1)
 		for _, l := range lines[1:] {
@@ -390,6 +625,15 @@ func (m *model) renderMessage(msg ChatMessage, i int, textWidth int) string {
 		}
 	} else {
 		renderedText = lipgloss.NewStyle().Width(wrapWidth).Render(msg.Content)
+	}
+	if findTerm != "" {
+		// Mark the matches in the rendered text. The label line, the
+		// thinking text and the meta line keep their own look.
+		lines := strings.Split(renderedText, "\n")
+		for k := range lines {
+			lines[k] = highlightFind(lines[k], findTerm, findCurrent)
+		}
+		renderedText = strings.Join(lines, "\n")
 	}
 	body.WriteString(renderedText)
 	if msg.Role == "AI" {

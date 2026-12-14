@@ -252,10 +252,224 @@ func TestToolDefs(t *testing.T) {
 		}
 		names[d.Function.Name] = true
 	}
-	for _, want := range []string{"get_current_time", "calculate", "list_files", "read_file"} {
+	for _, want := range []string{"get_current_time", "calculate", "list_files", "read_file",
+		"get_file_metadata", "grep_search", "browse_dirs"} {
 		if !names[want] {
 			t.Errorf("tool %q is missing", want)
 		}
+	}
+}
+
+// Every parameter has an explicit type and a description, and every required
+// name is a real parameter. A small model reads these schemas word for word.
+func TestToolSchemasAreStrict(t *testing.T) {
+	for _, d := range toolDefs() {
+		if strings.TrimSpace(d.Function.Description) == "" {
+			t.Errorf("%s has no description", d.Function.Name)
+		}
+		props, ok := d.Function.Parameters["properties"].(map[string]interface{})
+		if !ok {
+			t.Fatalf("%s has no properties map", d.Function.Name)
+		}
+		have := map[string]bool{}
+		for name, raw := range props {
+			p, ok := raw.(map[string]interface{})
+			if !ok {
+				t.Errorf("%s.%s is not an object", d.Function.Name, name)
+				continue
+			}
+			if typ, ok := p["type"].(string); !ok || typ == "" {
+				t.Errorf("%s.%s has no type", d.Function.Name, name)
+			}
+			if desc, ok := p["description"].(string); !ok || strings.TrimSpace(desc) == "" {
+				t.Errorf("%s.%s has no description", d.Function.Name, name)
+			}
+			have[name] = true
+		}
+		req, ok := d.Function.Parameters["required"].([]string)
+		if !ok {
+			t.Errorf("%s has no required list", d.Function.Name)
+			continue
+		}
+		for _, name := range req {
+			if !have[name] {
+				t.Errorf("%s requires %q, which is not a parameter", d.Function.Name, name)
+			}
+		}
+	}
+}
+
+// get_file_metadata gives the size and the dates of one file, and says when a
+// file does not exist.
+func TestToolGetFileMetadata(t *testing.T) {
+	inTempDir(t)
+	if err := os.WriteFile("note.txt", []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := toolGetFileMetadata(map[string]interface{}{"path": "note.txt"})
+	if err != nil {
+		t.Fatalf("metadata: %v", err)
+	}
+	for _, want := range []string{"size: 5 bytes", "modified:", "created:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metadata has no %q:\n%s", want, out)
+		}
+	}
+	if _, err := toolGetFileMetadata(map[string]interface{}{"path": "missing.txt"}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("a missing file should say so, got %v", err)
+	}
+}
+
+// grep_search gives file names with line numbers, searches the folder it is
+// given, skips binary files and stops at 20 matches.
+func TestToolGrepSearch(t *testing.T) {
+	inTempDir(t)
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"a.txt":     "first\nTODO one\nlast\n",
+		"sub/b.txt": "TODO two\n",
+		"bin.dat":   "TODO\x00binary",
+		"sub/c.txt": "nothing here\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := toolGrepSearch(map[string]interface{}{"text": "TODO"})
+	if err != nil {
+		t.Fatalf("grep: %v", err)
+	}
+	for _, want := range []string{"a.txt:2: TODO one", "sub/b.txt:1: TODO two"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("grep result has no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "bin.dat") {
+		t.Errorf("a binary file must not be searched:\n%s", out)
+	}
+	// A folder argument keeps the search inside it.
+	out, err = toolGrepSearch(map[string]interface{}{"text": "TODO", "path": "sub"})
+	if err != nil || strings.Contains(out, "a.txt") {
+		t.Errorf("grep in sub = %q, %v", out, err)
+	}
+	if out, err := toolGrepSearch(map[string]interface{}{"text": "zzz-not-there"}); err != nil || !strings.Contains(out, "no text file") {
+		t.Errorf("no match = %q, %v", out, err)
+	}
+	// The limit holds: 50 matches in one file show 20 lines.
+	if err := os.WriteFile("many.txt", []byte(strings.Repeat("hit\n", 50)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = toolGrepSearch(map[string]interface{}{"text": "hit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(out, "many.txt:"); got != 20 {
+		t.Errorf("grep showed %d matches, want 20:\n%s", got, out)
+	}
+	if !strings.Contains(out, "only the first 20") {
+		t.Errorf("the cut should say so:\n%s", out)
+	}
+}
+
+// Every offered tool runs once with a normal call and answers without an
+// error. This is the guard against a tool that looks fine in its schema but
+// fails on a real path.
+func TestEveryToolRuns(t *testing.T) {
+	inTempDir(t)
+	if err := os.WriteFile("a.txt", []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writesEnabled.Store(true)
+	defer writesEnabled.Store(false)
+	calls := []struct {
+		name string
+		args map[string]interface{}
+	}{
+		{"get_current_time", nil},
+		{"calculate", map[string]interface{}{"expression": "2+2"}},
+		{"list_files", nil},
+		{"read_file", map[string]interface{}{"path": "a.txt"}},
+		{"get_file_metadata", map[string]interface{}{"path": "a.txt"}},
+		{"grep_search", map[string]interface{}{"text": "hello"}},
+		{"browse_dirs", nil},
+		{"write_file", map[string]interface{}{"path": "new.txt", "content": "x"}},
+		{"edit_file", map[string]interface{}{"path": "a.txt", "old_text": "hello", "new_text": "bye"}},
+		{"append_file", map[string]interface{}{"path": "a.txt", "content": "\nmore"}},
+		{"make_dir", map[string]interface{}{"path": "made"}},
+		{"trash_file", map[string]interface{}{"path": "new.txt"}},
+	}
+	for _, c := range calls {
+		out := runTool(c.name, c.args)
+		if strings.HasPrefix(out, "error:") {
+			t.Errorf("%s failed: %s", c.name, out)
+		}
+	}
+	if data, err := os.ReadFile("a.txt"); err != nil || string(data) != "bye\n\nmore" {
+		t.Errorf("the edit and the append should both be in a.txt: %q (%v)", data, err)
+	}
+}
+
+// The summary counts the files that hold the text, not every file read.
+func TestGrepCountsFilesWithMatches(t *testing.T) {
+	inTempDir(t)
+	for name, text := range map[string]string{
+		"a.txt": "hit\nhit\n",
+		"b.txt": "nothing\n",
+		"c.txt": "hit\n",
+	} {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := toolGrepSearch(map[string]interface{}{"text": "hit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "3 match(es) in 2 file(s)") {
+		t.Errorf("summary is wrong, want 3 matches in 2 files:\n%s", out)
+	}
+}
+
+// browse_dirs lists folders only, stays inside the start folder and does not
+// follow a symlink.
+func TestToolBrowseDirs(t *testing.T) {
+	inTempDir(t)
+	for _, d := range []string{"src/util", ".git/objects"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile("src/main.go", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, "escape"); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	out, err := toolBrowseDirs(nil)
+	if err != nil {
+		t.Fatalf("browse: %v", err)
+	}
+	if !strings.Contains(out, "src/") {
+		t.Errorf("browse should show src/:\n%s", out)
+	}
+	for _, bad := range []string{".git/", "src/main.go", "escape/"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("browse must not show %q:\n%s", bad, out)
+		}
+	}
+	out, err = toolBrowseDirs(map[string]interface{}{"path": "src", "depth": "2"})
+	if err != nil || !strings.Contains(out, "util/") {
+		t.Errorf("browse src depth 2 = %q, %v", out, err)
+	}
+	if _, err := toolBrowseDirs(map[string]interface{}{"path": ".."}); err == nil {
+		t.Error("browse above the start folder should be refused")
+	}
+	if _, err := toolBrowseDirs(map[string]interface{}{"path": "src/main.go"}); err == nil {
+		t.Error("browse on a file should be refused")
 	}
 }
 
