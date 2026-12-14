@@ -120,7 +120,7 @@ Every tool has a strict JSON schema: each parameter has an explicit type, a desc
 
 File tools never show hidden files or folders (like `.env` or `.ssh`), refuse paths outside the start folder (also through symlinks), and reject binary files. Each answer may use up to 5 rounds of tool calls.
 
-#### ✍️ File changes (experimental)
+### ✍️ File changes (experimental)
 
 These tools change files, so they are **off by default**. Turn them on in the console with `:writes on`.
 
