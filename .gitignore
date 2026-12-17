@@ -1,0 +1,14 @@
+# Compiled binaries
+ollama-tui
+ollama-tui.exe
+
+# Backups
+*.bak
+*.bak.*
+
+# OS generated files
+.DS_Store
+work/
+files/
+files/
+files/
